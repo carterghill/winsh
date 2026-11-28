@@ -254,6 +254,7 @@ struct State {
     arguments: Vec<OsString>,
     layout: Layout,
     dpi: u32,
+    maximized: bool,
     hover: Option<Control>,
     pressed: Option<Control>,
     gesture: Option<mouse::Gesture>,
@@ -305,8 +306,9 @@ impl State {
             active: 0,
             program: program.to_owned(),
             arguments: arguments.to_owned(),
-            layout: Layout::new(dpi, 0, 1, 0, 0),
+            layout: Layout::new(dpi, 0, 1, 0, 0, false),
             dpi,
+            maximized: false,
             hover: None,
             pressed: None,
             gesture: None,
@@ -346,6 +348,7 @@ impl State {
             self.tabs.len(),
             self.active,
             self.layout.first,
+            self.maximized,
         );
         self.hover = None;
         self.pressed = None;
@@ -663,7 +666,7 @@ impl State {
             DeleteObject(background);
 
             if !self.tabs.is_empty() {
-                self.layout.paint(memory, self, IsZoomed(hwnd) != 0);
+                self.layout.paint(memory, self);
                 if paint.rcPaint.bottom > self.layout.height {
                     self.paint_terminal(memory);
                 }
@@ -892,6 +895,17 @@ unsafe fn refresh(hwnd: HWND, state: *mut State, redraw: bool) {
 
 unsafe fn activate(hwnd: HWND, state: *mut State, control: Control) {
     unsafe {
+        let command = match control {
+            Control::Minimize => Some(SC_MINIMIZE),
+            Control::Maximize if (*state).maximized => Some(SC_RESTORE),
+            Control::Maximize => Some(SC_MAXIMIZE),
+            Control::CloseWindow => Some(SC_CLOSE),
+            _ => None,
+        };
+        if let Some(command) = command {
+            SendMessageW(hwnd, WM_SYSCOMMAND, command as WPARAM, 0);
+            return;
+        }
         if let Err(error) = (*state).activate(control) {
             (*state).error = Some(format!("Could not open a tab.\n\n{error}"));
         }
@@ -953,7 +967,7 @@ unsafe extern "system" fn window_proc(
                 if pt.x < 0 || pt.x >= layout.width || pt.y < 0 || pt.y >= layout.height {
                     return DefWindowProcW(hwnd, message, wparam, lparam);
                 }
-                if pt.y < px((*state).dpi, 5) && IsZoomed(hwnd) == 0 {
+                if pt.y < layout.resize_height {
                     let edge = px((*state).dpi, 9);
                     return (if pt.x < edge {
                         HTTOPLEFT
@@ -990,6 +1004,7 @@ unsafe extern "system" fn window_proc(
             }
             WM_ERASEBKGND => 1,
             WM_SIZE if !state.is_null() => {
+                (*state).maximized = wparam == SIZE_MAXIMIZED as WPARAM;
                 (*state).resize(
                     (lparam as u32 & 0xffff) as i32,
                     ((lparam as u32 >> 16) & 0xffff) as i32,
@@ -1109,10 +1124,21 @@ unsafe extern "system" fn window_proc(
                 }
                 DefWindowProcW(hwnd, message, wparam, lparam)
             }
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if !state.is_null() => {
-                let pt = point(lparam);
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK
+                if !state.is_null() =>
+            {
+                let mut pt = point(lparam);
+                if matches!(message, WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK) {
+                    // Keep native caption hit codes for Snap Layouts, but capture the
+                    // press ourselves so Windows doesn't draw or track a second button.
+                    if !matches!(wparam as u32, HTMINBUTTON | HTMAXBUTTON | HTCLOSE) {
+                        return DefWindowProcW(hwnd, message, wparam, lparam);
+                    }
+                    ScreenToClient(hwnd, &mut pt);
+                }
                 (*state).pressed = (*state).layout.hit(pt.x, pt.y);
                 if (*state).pressed.is_some() {
+                    (*state).hover = (*state).pressed;
                     SetCapture(hwnd);
                     invalidate_bar(hwnd, &(*state).layout);
                 } else if (*state).begin_gesture(pt) {
@@ -1120,6 +1146,9 @@ unsafe extern "system" fn window_proc(
                 }
                 0
             }
+            // Captured caption clicks finish in WM_LBUTTONUP. A native release
+            // after capture was lost must not activate a button.
+            WM_NCLBUTTONUP if matches!(wparam as u32, HTMINBUTTON | HTMAXBUTTON | HTCLOSE) => 0,
             WM_LBUTTONUP if !state.is_null() => {
                 let pt = point(lparam);
                 let pressed = (*state).pressed.take();
@@ -1305,6 +1334,111 @@ fn color(color: vt100::Color, default: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caption_buttons_dispatch_system_commands_on_release_inside_the_same_button() {
+        struct TestWindow(HWND);
+        impl Drop for TestWindow {
+            fn drop(&mut self) {
+                // SAFETY: destroy the window before its borrowed State goes out of scope.
+                unsafe { DestroyWindow(self.0) };
+            }
+        }
+
+        unsafe extern "system" fn record_command(
+            hwnd: HWND,
+            msg: u32,
+            wp: WPARAM,
+            lp: LPARAM,
+        ) -> LRESULT {
+            unsafe {
+                if msg == WM_SYSCOMMAND {
+                    SetWindowLongPtrW(hwnd, 0, wp as isize);
+                    return 0;
+                }
+                window_proc(hwnd, msg, wp, lp)
+            }
+        }
+
+        let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let mut state = State::new(&program, &[], 96, None).unwrap();
+        let coords = |pt: POINT| ((pt.y as u16 as u32) << 16 | pt.x as u16 as u32) as LPARAM;
+
+        // SAFETY: this hidden window uses the production procedure on this thread.
+        // The state and class live until the window is destroyed.
+        unsafe {
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(record_command),
+                cbWndExtra: size_of::<isize>() as i32,
+                hInstance: GetModuleHandleW(ptr::null()),
+                lpszClassName: w!("WinshCaptionButtonTest"),
+                ..Default::default()
+            };
+            assert_ne!(RegisterClassW(&class), 0);
+            let hwnd = CreateWindowExW(
+                0,
+                class.lpszClassName,
+                w!(""),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                800,
+                600,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                class.hInstance,
+                (&raw mut state).cast(),
+            );
+            assert!(!hwnd.is_null());
+            let window = TestWindow(hwnd);
+            let mut bounds = RECT::default();
+            GetClientRect(hwnd, &mut bounds);
+            let size = coords(POINT {
+                x: bounds.right,
+                y: bounds.bottom,
+            });
+            for (offset, button, mode, command) in [
+                (3, HTMINBUTTON, SIZE_RESTORED, SC_MINIMIZE),
+                (2, HTMAXBUTTON, SIZE_RESTORED, SC_MAXIMIZE),
+                (2, HTMAXBUTTON, SIZE_MAXIMIZED, SC_RESTORE),
+                (1, HTCLOSE, SIZE_MAXIMIZED, SC_CLOSE),
+            ] {
+                SendMessageW(hwnd, WM_SIZE, mode as WPARAM, size);
+                let left = bounds.right - offset * 46;
+                let top = if mode == SIZE_MAXIMIZED { 0 } else { 5 };
+                let mut press = POINT { x: left, y: top };
+                ClientToScreen(hwnd, &mut press);
+                let hit = SendMessageW(hwnd, WM_NCHITTEST, 0, coords(press));
+                assert_eq!(hit, button as LRESULT);
+                let release = POINT {
+                    x: left + 46 - 1,
+                    y: state.layout.height - 2,
+                };
+                let outside = POINT {
+                    x: left - 1,
+                    y: release.y,
+                };
+                for (pt, expected) in [(outside, 0), (release, command)] {
+                    SetWindowLongPtrW(hwnd, 0, 0);
+                    // Queue the release so even a regression to native modal tracking can finish.
+                    PostMessageW(hwnd, WM_LBUTTONUP, 0, coords(pt));
+                    SendMessageW(hwnd, WM_NCLBUTTONDOWN, hit as WPARAM, coords(press));
+                    assert_eq!(GetCapture(), hwnd);
+                    assert_eq!(GetWindowLongPtrW(hwnd, 0), 0);
+                    let mut up = MSG::default();
+                    assert_ne!(
+                        PeekMessageW(&mut up, hwnd, WM_LBUTTONUP, WM_LBUTTONUP, PM_REMOVE),
+                        0
+                    );
+                    DispatchMessageW(&up);
+                    assert_eq!(GetWindowLongPtrW(hwnd, 0), expected as isize);
+                    assert_ne!(GetCapture(), hwnd);
+                }
+            }
+            drop(window);
+            UnregisterClassW(class.lpszClassName, class.hInstance);
+        }
+    }
 
     #[test]
     fn console_child_distinguishes_control_letters_and_modified_enter() {

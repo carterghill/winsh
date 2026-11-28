@@ -30,15 +30,24 @@ pub(super) struct Layout {
     dpi: u32,
     pub width: i32,
     pub height: i32,
+    pub resize_height: i32,
     pub first: usize,
     pub end: usize,
     items: Vec<(Control, RECT)>,
 }
 
 impl Layout {
-    pub fn new(dpi: u32, width: i32, count: usize, active: usize, first: usize) -> Self {
+    pub fn new(
+        dpi: u32,
+        width: i32,
+        count: usize,
+        active: usize,
+        first: usize,
+        maximized: bool,
+    ) -> Self {
         let s = |n| px(dpi, n);
         let height = s(42);
+        let resize_height = if maximized { 0 } else { s(5) };
         let caption_width = s(46);
         let caption_left = width - 3 * caption_width;
         let mut x = s(8);
@@ -86,6 +95,7 @@ impl Layout {
             dpi,
             width,
             height,
+            resize_height,
             first,
             end,
             items,
@@ -93,6 +103,10 @@ impl Layout {
     }
 
     pub fn hit(&self, x: i32, y: i32) -> Option<Control> {
+        // Paint the buttons to the top edge while leaving the resize border free for dragging.
+        if y < self.resize_height {
+            return None;
+        }
         self.items
             .iter()
             .rev()
@@ -100,7 +114,7 @@ impl Layout {
             .map(|(control, _)| *control)
     }
 
-    pub fn paint(&self, dc: HDC, state: &super::State, maximized: bool) {
+    pub fn paint(&self, dc: HDC, state: &super::State) {
         let s = |n| px(self.dpi, n);
         // SAFETY: the caller owns this memory DC. SaveDC restores every GDI selection.
         unsafe {
@@ -204,23 +218,18 @@ impl Layout {
                     Control::Previous => "\u{e76b}",
                     Control::Next => "\u{e76c}",
                     Control::Minimize => "\u{e921}",
-                    Control::Maximize if maximized => "\u{e923}",
+                    Control::Maximize if state.maximized => "\u{e923}",
                     Control::Maximize => "\u{e922}",
                     Control::CloseWindow => "\u{e8bb}",
                 };
                 if hovered && !disabled {
+                    let pressed = state.pressed == Some(control);
+                    let surface = if pressed { EDGE } else { HOVER };
                     match control {
+                        Control::CloseWindow if pressed => fill(r, rgb(146, 40, 51)),
                         Control::CloseWindow => fill(r, rgb(180, 49, 62)),
-                        Control::Minimize | Control::Maximize => fill(r, HOVER),
-                        _ => rounded(
-                            r,
-                            s(9),
-                            if state.pressed == Some(control) {
-                                EDGE
-                            } else {
-                                HOVER
-                            },
-                        ),
+                        Control::Minimize | Control::Maximize => fill(r, surface),
+                        _ => rounded(r, s(9), surface),
                     }
                 }
                 draw_text(dc, state.fonts.icon(), glyph, r, color, DT_CENTER);
@@ -258,6 +267,49 @@ fn draw_text(dc: HDC, font: HFONT, text: &str, mut r: RECT, color: u32, flags: D
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::window::State;
+    use std::{path::PathBuf, ptr};
+
+    #[test]
+    fn caption_button_highlights_reach_the_top_edge() {
+        let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        for dpi in [96, 192] {
+            let mut state = State::new(&program, &[], dpi, None).unwrap();
+            state.relayout(px(dpi, 800));
+            // SAFETY: the bitmap stays selected in the memory DC only while painting and sampling.
+            unsafe {
+                let dc = CreateCompatibleDC(ptr::null_mut());
+                let bitmap =
+                    CreateBitmap(state.layout.width, state.layout.height, 1, 32, ptr::null());
+                assert!(!dc.is_null() && !bitmap.is_null());
+                let previous = SelectObject(dc, bitmap);
+                for &(control, r) in &state.layout.items {
+                    if !matches!(
+                        control,
+                        Control::Minimize | Control::Maximize | Control::CloseWindow
+                    ) {
+                        continue;
+                    }
+                    let x = r.left + 1;
+                    let y = state.layout.resize_height;
+                    assert_eq!(state.layout.hit(x, 0), None);
+                    assert_eq!(state.layout.hit(x, y), Some(control));
+                    state.hover = Some(control);
+                    for pressed in [None, Some(control)] {
+                        state.pressed = pressed;
+                        state.layout.paint(dc, &state);
+                        let highlight = GetPixel(dc, x, y);
+                        assert_ne!(highlight, CLR_INVALID);
+                        assert_ne!(highlight, BAR);
+                        assert_eq!(GetPixel(dc, x, 0), highlight, "{control:?} at {dpi} DPI");
+                    }
+                }
+                SelectObject(dc, previous);
+                DeleteObject(bitmap);
+                DeleteDC(dc);
+            }
+        }
+    }
 
     #[test]
     fn crowded_title_bar_keeps_the_active_tab_and_window_controls_reachable() {
@@ -265,7 +317,7 @@ mod tests {
             for width in [404, 800, 1100] {
                 let mut first = 0;
                 for active in (0..20).chain((0..20).rev()) {
-                    let layout = Layout::new(dpi, px(dpi, width), 20, active, first);
+                    let layout = Layout::new(dpi, px(dpi, width), 20, active, first, false);
                     first = layout.first;
                     assert!((first..layout.end).contains(&active));
                     for &(control, r) in &layout.items {

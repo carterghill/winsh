@@ -92,6 +92,71 @@ fn quote(value: impl AsRef<std::ffi::OsStr>) -> String {
 
 #[cfg(windows)]
 #[test]
+fn mount_queries_distinguish_exact_targets_and_containing_filesystems() {
+    let mut f = Fixture::new();
+    let result = f.run(
+        r#"
+        mkdir 'ordinary folder'
+        cd 'ordinary folder'
+        touch file
+        target=$(findmnt -no TARGET -T file) &&
+        mountpoint --quiet "$target" &&
+        source=$(findmnt -n --output=SOURCE --mountpoint="$target") &&
+        lsblk -dn -o NAME -- "$source" > device &&
+        findmnt -o FSTYPE,TARGET --target=file
+    "#,
+    );
+    assert_eq!(result, Outcome::Continue(0), "{}", f.err());
+    assert!(f.out().starts_with("FSTYPE\tTARGET\n"));
+    let out = f.out();
+    assert_eq!(f.run("mountpoint -q ."), Outcome::Continue(32));
+    assert_eq!(f.run("mountpoint -q missing"), Outcome::Continue(1));
+    assert_eq!(f.run("findmnt -M ."), Outcome::Continue(1));
+    assert_eq!(f.run("findmnt -M missing/.."), Outcome::Continue(1));
+    assert_eq!(f.out(), out);
+    assert_eq!(f.run("umount -- ."), Outcome::Continue(1));
+    assert!(f.err().contains("not a local mount point"));
+}
+
+#[cfg(windows)]
+#[test]
+fn mount_accepts_interoperable_sources_and_rejects_unsupported_operations() {
+    let mut f = Fixture::new();
+    // A nonempty ordinary directory exercises source resolution through the
+    // real utility entry point without changing the machine's mounts.
+    let result = f.run(
+        r#"
+        target=$(findmnt -no TARGET -T .)
+        guid=$(findmnt -no SOURCE -M "$target")
+        device=$(lsblk -dn -o NAME -- "$target")
+        uuid=$(lsblk -dn -o UUID -- "$target")
+        for src in "$guid" "$device" "UUID=$uuid" "$target"; do
+            mount -- "$src" .
+        done
+    "#,
+    );
+    assert_eq!(result, Outcome::Continue(1));
+    assert_eq!(
+        f.err().matches("target directory is not empty").count(),
+        4,
+        "{}",
+        f.err()
+    );
+    for source in [
+        "mount -a",
+        "mount --bind x y",
+        "mount -o ro x y",
+        "umount -f x",
+        "findmnt -o OPTIONS",
+    ] {
+        assert_eq!(f.run(source), Outcome::Continue(1), "{source}");
+    }
+    assert_eq!(f.run("mount"), Outcome::Continue(0));
+    assert!(f.out().contains(" on ") && f.out().contains(" type "));
+}
+
+#[cfg(windows)]
+#[test]
 fn lsblk_paths_round_trip_through_script_pipelines() {
     let mut f = Fixture::new();
     let result = f.run(

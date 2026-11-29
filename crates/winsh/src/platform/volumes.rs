@@ -37,22 +37,44 @@ fn paths_in(buf: &[u16]) -> impl Iterator<Item = OsString> + '_ {
         .map(OsString::from_wide)
 }
 
-fn source(target: &OsStr) -> OsString {
+pub(crate) fn volume_name(target: &OsStr) -> io::Result<OsString> {
     let mut buf = [0; 64];
     // SAFETY: input is terminated; the output length is in UTF-16 units.
     if unsafe {
         GetVolumeNameForVolumeMountPointW(wide(target).as_ptr(), buf.as_mut_ptr(), buf.len() as u32)
     } != 0
     {
-        let volume = string(&buf);
-        match mount_paths(&volume) {
-            Ok(paths) => preferred_source(&volume, &paths),
-            Err(_) => volume,
-        }
+        Ok(string(&buf))
     } else {
-        // Network shares and substituted drives may have no volume GUID.
-        target.to_owned()
+        Err(io::Error::last_os_error())
     }
+}
+
+fn source(target: &OsStr) -> OsString {
+    let Ok(volume) = volume_name(target) else {
+        return target.to_owned();
+    };
+    mount_paths(&volume).map_or_else(
+        |_| volume.clone(),
+        |paths| preferred_source(&volume, &paths),
+    )
+}
+
+pub(crate) fn attach(target: &OsStr, volume: &OsStr) -> io::Result<()> {
+    // SAFETY: both names are terminated. The API checks mount-point eligibility
+    // and emptiness when creating the association.
+    if unsafe { SetVolumeMountPointW(wide(target).as_ptr(), wide(volume).as_ptr()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(crate) fn detach(target: &OsStr) -> io::Result<()> {
+    // SAFETY: target is a terminated, exact drive root or mounted-folder path.
+    if unsafe { DeleteVolumeMountPointW(wide(target).as_ptr()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 pub(crate) fn containing(path: &Path) -> io::Result<Mount> {
@@ -179,11 +201,7 @@ pub(crate) fn mounts(all: bool) -> io::Result<Vec<Mount>> {
             target,
         }));
     }
-    // SAFETY: GetLogicalDrives takes no arguments.
-    let drives = unsafe { GetLogicalDrives() };
-    if drives == 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let drives = logical_drives()?;
     for letter in b'A'..=b'Z' {
         if drives & (1 << (letter - b'A')) != 0 {
             let target = OsString::from(format!("{}:\\", char::from(letter)));
@@ -197,6 +215,27 @@ pub(crate) fn mounts(all: bool) -> io::Result<Vec<Mount>> {
     }
     mounts.sort_by(|a, b| a.target.cmp(&b.target));
     Ok(mounts)
+}
+
+fn logical_drives() -> io::Result<u32> {
+    // SAFETY: GetLogicalDrives takes no arguments.
+    let drives = unsafe { GetLogicalDrives() };
+    if drives == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(drives)
+    }
+}
+
+pub(crate) fn drive_in_use(path: &Path) -> io::Result<bool> {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return Ok(false);
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+        return Ok(false);
+    };
+    Ok(logical_drives()? & (1 << (letter.to_ascii_uppercase() - b'A')) != 0)
 }
 
 impl Mount {

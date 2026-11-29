@@ -229,6 +229,18 @@ impl Device {
     }
 }
 
+/// Resolve a printed block-device identifier to its local volume GUID path.
+pub(super) fn volume_for_device(name: &str) -> io::Result<Option<OsString>> {
+    for disk in inventory::discover(false, false)? {
+        for device in std::iter::once(&disk).chain(&disk.children) {
+            if device.name.eq_ignore_ascii_case(name) || device.path.eq_ignore_ascii_case(name) {
+                return Ok(device.volume.as_ref().map(|v| OsString::from(&v.root)));
+            }
+        }
+    }
+    Ok(None)
+}
+
 struct Row<'a> {
     node: &'a Device,
     parent: Option<&'a Device>,

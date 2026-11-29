@@ -383,6 +383,38 @@ The tree does not describe the physical members of Storage Spaces or spanned vol
 An unknown operand produces a diagnostic and status 32 if none matched, or
 64 if some matched. Invalid options and discovery errors return status 1.
 
+## Local volume mounts
+
+On Windows, these commands work with drive letters and directory mount
+points for local volumes. Relative paths resolve against the winsh session's
+working directory.
+
+| Command | Behavior |
+| --- | --- |
+| `findmnt` | List each registered local mount path. The default columns are TARGET, SOURCE and FSTYPE. |
+| `findmnt -T PATH` | Show the mount containing an existing file or directory. |
+| `findmnt -M TARGET` | Match an exact drive root or mounted folder. An ordinary subdirectory gives status 1 and no rows. |
+| `findmnt -n -o SOURCE,TARGET,FSTYPE` | Omit the heading and choose columns in order. Fields are tab-separated. A single path column prints one unpadded path per line. |
+| `mount` | List local volumes and their mount paths. |
+| `mount SOURCE TARGET` | Give a local volume an unused drive letter or mount it in an existing empty NTFS folder. SOURCE accepts a volume GUID path from `findmnt`, an existing mount path, a device name or path from `lsblk`, or `UUID=` followed by the GUID from `lsblk -f`. For a partitioned disk, choose the partition containing the filesystem. |
+| `umount TARGET` | Remove that specific drive letter or folder mount. Windows preserves the underlying folder and the volume's other mount paths. |
+| `mountpoint -q PATH` | Quietly return 0 for an exact local mount point, 32 for an existing ordinary path, or 1 for a missing path or lookup error. Omit `-q` to print the result. |
+
+Given a local volume already mounted at `E:/` and an empty folder named
+`C:/mnt/archive`, this winsh script adds a second access path, reports its
+source, then removes the new path.
+
+~~~sh
+source=$(findmnt -n -o SOURCE -M E:/) || exit 1
+target='C:/mnt/archive'
+mount -- "$source" "$target" || exit 1
+findmnt -n -o SOURCE,TARGET -M "$target"
+umount -- "$target"
+~~~
+
+Windows enforces mount permissions and may require an elevated terminal.
+Linux-specific requests such as `mount -a`, `--bind`, and `-o ro` return errors.
+
 ## File utilities
 
 `ls`, `cat`, `grep`, `mkdir`, `touch`, `cp`, `mv`, and `rm` are bundled with winsh. A shell function of the same name

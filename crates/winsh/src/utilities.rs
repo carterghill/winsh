@@ -20,6 +20,8 @@ mod ls;
 #[cfg(windows)]
 mod lsblk;
 #[cfg(windows)]
+mod mounts;
+#[cfg(windows)]
 mod pkg;
 
 /// Utilities bundled in winsh. Embedders can run them with explicit session I/O.
@@ -29,6 +31,8 @@ pub enum Utility {
     Cp,
     #[cfg(windows)]
     Df,
+    #[cfg(windows)]
+    Findmnt,
     Grep,
     #[cfg(windows)]
     Ip,
@@ -36,11 +40,17 @@ pub enum Utility {
     #[cfg(windows)]
     Lsblk,
     Mkdir,
+    #[cfg(windows)]
+    Mount,
+    #[cfg(windows)]
+    Mountpoint,
     Mv,
     #[cfg(windows)]
     Pkg,
     Rm,
     Touch,
+    #[cfg(windows)]
+    Umount,
 }
 
 impl Utility {
@@ -49,6 +59,8 @@ impl Utility {
         ("cp", Self::Cp),
         #[cfg(windows)]
         ("df", Self::Df),
+        #[cfg(windows)]
+        ("findmnt", Self::Findmnt),
         ("grep", Self::Grep),
         #[cfg(windows)]
         ("ip", Self::Ip),
@@ -56,11 +68,17 @@ impl Utility {
         #[cfg(windows)]
         ("lsblk", Self::Lsblk),
         ("mkdir", Self::Mkdir),
+        #[cfg(windows)]
+        ("mount", Self::Mount),
+        #[cfg(windows)]
+        ("mountpoint", Self::Mountpoint),
         ("mv", Self::Mv),
         #[cfg(windows)]
         ("pkg", Self::Pkg),
         ("rm", Self::Rm),
         ("touch", Self::Touch),
+        #[cfg(windows)]
+        ("umount", Self::Umount),
     ];
 
     pub fn from_name(name: &OsStr) -> Option<Self> {
@@ -86,6 +104,30 @@ impl Utility {
             Self::Cat => ("cat", 1, cat(shell, args, io)),
             #[cfg(windows)]
             Self::Df => ("df", 1, df::run(shell, args, io)),
+            #[cfg(windows)]
+            Self::Findmnt => (
+                "findmnt",
+                1,
+                platform::without_error_dialogs(|| mounts::findmnt(shell, args, io)),
+            ),
+            #[cfg(windows)]
+            Self::Mount => (
+                "mount",
+                1,
+                platform::without_error_dialogs(|| mounts::mount(shell, args, io)),
+            ),
+            #[cfg(windows)]
+            Self::Mountpoint => (
+                "mountpoint",
+                1,
+                platform::without_error_dialogs(|| mounts::mountpoint(shell, args, io)),
+            ),
+            #[cfg(windows)]
+            Self::Umount => (
+                "umount",
+                1,
+                platform::without_error_dialogs(|| mounts::umount(shell, args, io)),
+            ),
             Self::Grep => ("grep", 2, grep::run(shell, args, io)),
             #[cfg(windows)]
             Self::Ip => ("ip", 1, ip::run(shell, args, io)),

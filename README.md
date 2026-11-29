@@ -101,6 +101,8 @@ On Windows, `df -h .` reports space on the volume containing the current
 directory. See [disk space](docs/shell.md#disk-space) for script examples.
 Use `lsblk` to see which disks contain those volumes, or `lsblk -f` to see
 filesystem types and labels. [Disks and partitions](docs/shell.md#disks-and-partitions)
+Use `findmnt` and `mountpoint` to inspect local mount paths, and `mount` and
+`umount` to assign or remove them. [Local volume mounts](docs/shell.md#local-volume-mounts)
 
 Interactive `ls` shows colored names and folder icons in a directories-first
 grid. `ls -1` gives one entry per line, and `ls >files.txt` writes plain names.

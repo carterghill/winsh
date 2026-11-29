@@ -178,6 +178,8 @@ prompts, and prompt truncation are outside the supported subset.
 As you type, Winsh shows the rest of the most recent command that starts with
 your input in faint gray. Press → at the end of the line to accept the whole
 suggestion. Press Enter to run the text you’ve accepted or typed.
+To turn off previews, set `shell.autosuggestions` to `false` in
+`settings.json`. [Terminal settings](terminal.md#terminal-settings)
 
 At the prompt, press ↑ to recall a command, edit it, and press Enter to run it.
 Press ↓ to move forward through history and return to the line you were typing.

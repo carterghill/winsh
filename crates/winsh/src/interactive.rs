@@ -28,6 +28,7 @@ struct ShellCompleter {
     session: CompletionContext,
     pending: String,
     styled_prompt: String,
+    autosuggestions: bool,
 }
 
 impl Completer for ShellCompleter {
@@ -57,7 +58,7 @@ impl Hinter for ShellCompleter {
     type Hint = String;
 
     fn hint(&self, line: &str, _: usize, ctx: &Context<'_>) -> Option<String> {
-        if line.is_empty() && self.pending.is_empty() {
+        if !self.autosuggestions || (line.is_empty() && self.pending.is_empty()) {
             return None;
         }
         let prefix = if self.pending.is_empty() {
@@ -137,10 +138,16 @@ impl Input {
         }
         let prompt = shell.render_prompt(!pending.is_empty(), streams)?;
         if let Self::Edited(editor) = self {
+            if let Some(dir) = shell.config_dir()
+                && let Ok(enabled) = read_autosuggestions(&dir.join("settings.json"))
+            {
+                editor.autosuggestions = enabled;
+            }
             editor.lines.set_helper(Some(ShellCompleter {
                 session: shell.completion_context(),
                 pending: pending.to_owned(),
                 styled_prompt: prompt.display,
+                autosuggestions: editor.autosuggestions,
             }));
             return match editor.lines.readline(&prompt.visible) {
                 Ok(source) => {
@@ -178,6 +185,7 @@ impl Input {
 pub struct CommandEditor {
     lines: LineEditor,
     path: Option<PathBuf>,
+    autosuggestions: bool,
     #[cfg(windows)]
     eof: ConsoleEof,
 }
@@ -233,6 +241,7 @@ impl CommandEditor {
         Ok(Self {
             lines,
             path,
+            autosuggestions: true,
             #[cfg(windows)]
             eof,
         })
@@ -250,6 +259,24 @@ impl CommandEditor {
             self.path = None;
         }
     }
+}
+
+fn read_autosuggestions(path: &Path) -> io::Result<bool> {
+    #[derive(Default, serde::Deserialize)]
+    struct ShellSettings {
+        autosuggestions: Option<bool>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Settings {
+        #[serde(default)]
+        shell: ShellSettings,
+    }
+    let json = match fs::read_to_string(path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(true),
+        result => result?,
+    };
+    let settings: Settings = serde_json::from_str(json.trim_start_matches('\u{feff}'))?;
+    Ok(settings.shell.autosuggestions.unwrap_or(true))
 }
 
 fn load_history(lines: &mut LineEditor, path: &Path) -> rustyline::Result<()> {

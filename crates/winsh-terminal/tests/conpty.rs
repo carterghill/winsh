@@ -566,6 +566,32 @@ fn winsh_previews_and_accepts_the_latest_matching_history_entry() {
 
 #[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_reloads_the_autosuggestions_setting_at_the_next_prompt() {
+    let profile = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = profile.path().join("winsh");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("winshrc"), "PROMPT='%d $ '\n").unwrap();
+    let settings = dir.join("settings.json");
+    std::fs::write(&settings, r#"{"shell":{"autosuggestions":false}}"#).unwrap();
+    let h = Harness::shell_with_profile(Path::new(""), profile.path());
+    wait_for_prompt(&h);
+    h.enter("echo colorful");
+    h.wait_for("\ncolorful");
+    h.session.write(b"echo col".to_vec()).unwrap();
+    h.wait_for_screen("typed prefix without suggestion", |screen| {
+        screen.contents().ends_with("$ echo col")
+    });
+    std::fs::write(settings, r#"{"shell":{"autosuggestions":true}}"#).unwrap();
+    h.enter("\x1b[C!");
+    h.wait_for("\ncol!");
+    h.enter("echo colo\x1b[C!");
+    h.wait_for("\ncolorful!");
+    h.enter("exit");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_suggests_multiline_history_at_both_prompts() {
     let h = Harness::shell(Path::new(""));
     h.enter("echo 'first line");

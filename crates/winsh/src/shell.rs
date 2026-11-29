@@ -155,13 +155,8 @@ impl Shell {
         }
         Ok(Outcome::Continue(status))
     }
-    /// Load interactive defaults and the user's startup script, seeding it on first use.
-    pub fn load_interactive_profile(&mut self, io: &mut ShellIo) -> io::Result<Outcome> {
-        #[cfg(windows)]
-        platform::windows_path::refresh(self, None);
-        self.options.interactive_parameters = true;
-        self.set_var("PS2", "> ".into());
-        self.run("alias ls='ls --color --icons --directories-first'", io)?;
+    /// Directory containing the per-user startup script and settings.
+    pub fn config_dir(&self) -> Option<PathBuf> {
         #[cfg(windows)]
         let root = self
             .env("APPDATA")
@@ -177,7 +172,16 @@ impl Shell {
                     .map(|p| Path::new(p).join(".config"))
                     .filter(|p| p.is_absolute())
             });
-        if let Some(path) = root.map(|p| p.join("winsh").join("winshrc")) {
+        root.map(|p| p.join("winsh"))
+    }
+    /// Load interactive defaults and the user's startup script, seeding it on first use.
+    pub fn load_interactive_profile(&mut self, io: &mut ShellIo) -> io::Result<Outcome> {
+        #[cfg(windows)]
+        platform::windows_path::refresh(self, None);
+        self.options.interactive_parameters = true;
+        self.set_var("PS2", "> ".into());
+        self.run("alias ls='ls --color --icons --directories-first'", io)?;
+        if let Some(path) = self.config_dir().map(|dir| dir.join("winshrc")) {
             match crate::prompt::ensure_profile(&path) {
                 Ok(()) => {
                     // Profiles from before prompt configuration keep the original default.

@@ -154,6 +154,9 @@ beside `winshrc`. Open windows apply saved changes automatically.
 
 ~~~json
 {
+  "shell": {
+    "autosuggestions": true
+  },
   "terminal": {
     "font_family": "Cascadia Mono",
     "font_size_px": 14,
@@ -161,6 +164,9 @@ beside `winshrc`. Open windows apply saved changes automatically.
   }
 }
 ~~~
+
+Set `shell.autosuggestions` to `false` to disable the gray command
+previews. Winsh reads this setting at each new prompt. It defaults to `true`.
 
 Choose a `new_tab_directory` value for tabs opened with the + button or a
 keyboard shortcut. The first tab in each window uses the launcher's directory.

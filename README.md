@@ -97,6 +97,8 @@ descriptor handling, exit statuses, and the supported subset.
 `winsh.exe`. Use them at the prompt or in a script, or run
 `cargo run -- --utility grep -in windows README.md` from PowerShell.
 See the [utility options and exit statuses](docs/shell.md#file-utilities).
+On Windows, `df -h .` reports space on the volume containing the current
+directory. See [disk space](docs/shell.md#disk-space) for script examples.
 
 Interactive `ls` shows colored names and folder icons in a directories-first
 grid. `ls -1` gives one entry per line, and `ls >files.txt` writes plain names.

@@ -90,6 +90,62 @@ fn quote(value: impl AsRef<std::ffi::OsStr>) -> String {
     )
 }
 
+#[cfg(windows)]
+#[test]
+fn df_paths_round_trip_through_script_pipelines() {
+    let mut f = Fixture::new();
+    let command = r#"
+        mkdir 'dir with spaces'
+        cd 'dir with spaces'
+        touch -- '-a file'
+        df --output=file -- '-a file' | {
+            read -r header && IFS= read -r name && df --output=target -- "$name"
+        } > target
+        { read -r header; IFS= read -r expected; } < target
+        df -a --output=target | while IFS= read -r path; do
+            if [ "$path" = "$expected" ]; then printf '%s\n' "$path"; fi
+        done
+    "#;
+    assert_eq!(f.run(command), Outcome::Continue(0), "{}", f.err());
+    let target = f.out();
+    assert!(Path::new(target.trim_end()).is_dir(), "{target}");
+    let result =
+        f.run(r#"df --output=source . | { read -r header; IFS= read -r src; df -Pk -- "$src"; }"#);
+    assert_eq!(result, Outcome::Continue(0), "{}", f.err());
+    assert!(f.out().contains("Capacity Mounted on"));
+}
+
+#[cfg(windows)]
+#[test]
+fn df_reports_ordered_numeric_columns_totals_and_partial_errors() {
+    let mut f = Fixture::new();
+    assert_eq!(
+        f.run("df -aB1 --total --output=file,size,avail . missing ."),
+        Outcome::Continue(1)
+    );
+    let out = f.out();
+    let rows: Vec<Vec<_>> = out
+        .lines()
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0], ["File", "1B-blocks", "Avail"]);
+    assert_eq!(rows[1][0], ".");
+    assert_eq!(rows[2][0], ".");
+    for col in [1, 2] {
+        let values: Vec<_> = rows[1..]
+            .iter()
+            .map(|r| r[col].parse::<u128>().unwrap())
+            .collect();
+        assert_eq!(values[0] + values[1], values[2]);
+    }
+    assert!(f.err().contains("missing"));
+    assert_eq!(f.run("df -i"), Outcome::Continue(1));
+    assert_eq!(f.run("df -t no_such_filesystem ."), Outcome::Continue(1));
+    assert_eq!(f.run("df --output=bogus ."), Outcome::Continue(1));
+    assert_eq!(f.run("df -hT --output=avail ."), Outcome::Continue(1));
+}
+
 #[test]
 fn job_control_stops_native_work_and_retains_pipeline_status() {
     let mut f = Fixture::new();

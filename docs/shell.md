@@ -313,6 +313,44 @@ Native Windows programs launched in the foreground can read the console
 directly. Resume those keyboard readers with `fg` because they share the
 console input buffer with the prompt.
 
+## Disk space
+
+On Windows, `df [OPTION ...] [FILE ...]` reports the size, used space,
+available space, percentage used, and mount path for each filesystem. With
+file or directory operands, it reports the containing volume for each operand
+in order. With no operands, it lists accessible mounted volumes, including
+mapped drives. Run `df --help` for long option names.
+
+| Option | Behavior |
+| --- | --- |
+| `-a` | Include additional mount paths, volumes without mount paths, and unavailable drives. Unknown values appear as `-`. |
+| `-h`, `-H` | Scale values in powers of 1024 or 1000 respectively. |
+| `-B SIZE`, `-k`, `-m` | Select a fixed unit. Use `-B1` for integer bytes. The default is 1024-byte blocks. |
+| `-P` | Use POSIX headings and one data line per volume. |
+| `-T`, `-t TYPE`, `-x TYPE` | Show filesystem types, include a type, or exclude a type. Type matching is case-insensitive. |
+| `-l`, `--total` | Restrict the report to local volumes, or append a total. Automatic listings count each volume once across its mount aliases. Explicit file operands each contribute to the total. |
+| `--output[=FIELDS]` | Select columns in the supplied order. Fields include `source,fstype,size,used,avail,pcent,file,target`. Inode fields contain `-`. |
+
+The `target` field is a Windows path. A drive root prints as `C:/`. A volume
+with no mount path prints its native volume GUID path. The `source` field
+identifies a volume by a drive root when available or by a volume GUID path.
+For network shares, the share path or mapped drive can serve as the source.
+To pass paths between commands, select one column, consume the heading, and
+read a whole line at a time so spaces and backslashes survive.
+
+~~~sh
+df -a --output=target | {
+    read -r heading
+    while IFS= read -r path; do
+        if [ -d "$path" ]; then df -h -- "$path"; fi
+    done
+}
+~~~
+
+`df` returns status 1 for invalid options, failed file operands, or an empty
+selection. Successful operands still produce rows when another operand fails.
+Windows inode counts and the `-i` option are unsupported.
+
 ## File utilities
 
 `ls`, `cat`, `grep`, `mkdir`, `touch`, `cp`, `mv`, and `rm` are bundled with winsh. A shell function of the same name

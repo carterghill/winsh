@@ -10,6 +10,8 @@ use same_file::Handle;
 
 use crate::{Shell, ShellIo, platform};
 
+#[cfg(windows)]
+mod df;
 mod files;
 mod grep;
 #[cfg(windows)]
@@ -23,6 +25,8 @@ mod pkg;
 pub enum Utility {
     Cat,
     Cp,
+    #[cfg(windows)]
+    Df,
     Grep,
     #[cfg(windows)]
     Ip,
@@ -39,6 +43,8 @@ impl Utility {
     pub(crate) const COMMANDS: &'static [(&'static str, Self)] = &[
         ("cat", Self::Cat),
         ("cp", Self::Cp),
+        #[cfg(windows)]
+        ("df", Self::Df),
         ("grep", Self::Grep),
         #[cfg(windows)]
         ("ip", Self::Ip),
@@ -72,6 +78,8 @@ impl Utility {
     pub fn run(self, shell: &Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<i32> {
         let (name, failure, result) = match self {
             Self::Cat => ("cat", 1, cat(shell, args, io)),
+            #[cfg(windows)]
+            Self::Df => ("df", 1, df::run(shell, args, io)),
             Self::Grep => ("grep", 2, grep::run(shell, args, io)),
             #[cfg(windows)]
             Self::Ip => ("ip", 1, ip::run(shell, args, io)),

@@ -135,7 +135,12 @@ pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
 }
 
 #[cfg(windows)]
-pub(crate) use windows::spawn;
+pub(crate) use windows::without_error_dialogs;
+
+#[cfg(windows)]
+pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
+    without_error_dialogs(|| command.spawn())
+}
 
 #[cfg(windows)]
 pub(crate) fn enable_virtual_terminal_output(file: &fs::File) -> bool {
@@ -152,7 +157,9 @@ mod windows {
         GetThreadErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetThreadErrorMode,
     };
 
-    pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
+    pub(crate) fn without_error_dialogs<T>(
+        operation: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
         struct Restore(u32);
         impl Drop for Restore {
             fn drop(&mut self) {
@@ -163,8 +170,7 @@ mod windows {
         }
         let mut previous = 0;
         // SAFETY: valid output pointer; flags affect only this calling thread.
-        // Invalid executables must return errors, not block behind Windows'
-        // "Unsupported 16-Bit Application" or critical-error dialog.
+        // Let callers handle invalid executables and drives without media.
         let changed = unsafe {
             SetThreadErrorMode(
                 GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX,
@@ -175,6 +181,6 @@ mod windows {
             return Err(io::Error::last_os_error());
         }
         let _restore = Restore(previous);
-        command.spawn()
+        operation()
     }
 }

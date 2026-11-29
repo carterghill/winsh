@@ -192,16 +192,19 @@ Build both Windows release executables with the [compile script](compile.cmd).
 The release executables are `target/release/winsh.exe` and
 `target/release/winsh-terminal.exe` on Windows. Keep them together.
 
-To build both executables and package the Windows installer, install Node.js
-with npm and Inno Setup 6 alongside the Rust build tools. From the repo root:
+To build Windows installers for AMD64 and ARM64, install Node.js with npm,
+Inno Setup 6.3 or later, and the Visual Studio C++ build tools for both x64
+and ARM64. From the repo root, install the Rust targets and run the build.
 
 ~~~powershell
 winget install --exact --id JRSoftware.InnoSetup --scope user
+rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 npm run build
 ~~~
 
-The build writes `dist/winsh-<version>-setup.exe` using the Cargo workspace
-version. The installer places both executables in
+The build writes `dist/winsh-<version>-amd64-setup.exe` and
+`dist/winsh-<version>-arm64-setup.exe` using the Cargo workspace version.
+Each installer places the matching shell and terminal executables in
 `%LOCALAPPDATA%\Programs\winsh` by default and adds a winsh Start menu shortcut.
 
 Before committing changes:

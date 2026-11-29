@@ -16,5 +16,16 @@ if (-not $compiler) {
 $metadata = cargo metadata --locked --no-deps --format-version 1
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $shell = ($metadata | ConvertFrom-Json).packages | Where-Object name -eq 'winsh'
-& $compiler "/DAppVersion=$($shell.version)" 'windows\installer.iss'
-exit $LASTEXITCODE
+$targets = @(
+    @{ Name = 'amd64'; Triple = 'x86_64-pc-windows-msvc'; InnoArch = 'x64os' }
+    @{ Name = 'arm64'; Triple = 'aarch64-pc-windows-msvc'; InnoArch = 'arm64' }
+)
+foreach ($target in $targets) {
+    Write-Host "Building winsh for $($target.Name)"
+    cargo build --locked --workspace --bins --release --target $target.Triple --target-dir target
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    & $compiler "/DAppVersion=$($shell.version)" "/DAppArch=$($target.Name)" `
+        "/DRustTarget=$($target.Triple)" "/DInnoArch=$($target.InnoArch)" 'windows\installer.iss'
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}

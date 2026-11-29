@@ -85,7 +85,7 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | Ctrl+Z | Stop a foreground winsh job. At the shell prompt, send Windows end-of-input. |
 | Ctrl+Shift+V or Shift+Insert | Paste Unicode clipboard text; bracketed paste when requested by the application. |
 | Left click | Position the cursor in the current input line. Programs that request mouse input receive the click and choose where to place the cursor. |
-| Left drag | Highlight text across one or more rows, including in scrollback. Dragging leaves the editing cursor in place. |
+| Left drag | Highlight text. Hold the pointer above or below the text area to keep scrolling and extend the selection. Dragging leaves the editing cursor in place. |
 | Ctrl+Shift+C | Copy the highlighted text. With no selection, copy the visible screen. |
 | Mouse wheel | Scroll inside programs that request mouse input, including full-screen Codex. At the shell prompt or while browsing terminal history, scroll three lines per notch. |
 | Shift+PageUp/PageDown | Browse up to 5,000 lines of terminal scrollback. Typing returns to the live screen. |

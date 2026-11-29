@@ -1,4 +1,5 @@
 use super::{KeyboardState, Modifiers, PADDING, POINT, State, Terminal, keyboard, px};
+use std::time::{Duration, Instant};
 use vt100::{MouseProtocolEncoding, MouseProtocolMode, Screen};
 use windows_sys::Win32::UI::{
     HiDpi::GetSystemMetricsForDpi,
@@ -6,6 +7,7 @@ use windows_sys::Win32::UI::{
 };
 
 type Position = (u16, u16);
+const SCROLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy)]
 enum Button {
@@ -19,16 +21,31 @@ struct Hit {
     cell: Position,
     boundary: Position,
     inside: bool,
+    scroll_lines: i32,
 }
 
 pub(super) struct Gesture {
     origin: POINT,
     anchor: Hit,
+    anchor_row: i32,
     threshold: (i32, i32),
     dragged: bool,
     end: Position,
     view: u64,
     modifiers: Modifiers,
+    pointer: POINT,
+    scroll_lines: i32,
+    last_scroll: Instant,
+}
+
+impl Gesture {
+    fn extend(&mut self, terminal: &mut Terminal, end: Position, moved: i32) {
+        if self.end != end || moved != 0 {
+            self.anchor_row += moved;
+            terminal.select_drag((self.anchor_row, self.anchor.boundary.1), end);
+            self.end = end;
+        }
+    }
 }
 
 impl State {
@@ -78,11 +95,15 @@ impl State {
         self.gesture = Some(Gesture {
             origin: pt,
             anchor,
+            anchor_row: i32::from(anchor.boundary.0),
             threshold,
             dragged: false,
             end: anchor.boundary,
             view,
             modifiers: KeyboardState::read().modifiers(),
+            pointer: pt,
+            scroll_lines: 0,
+            last_scroll: Instant::now(),
         });
         true
     }
@@ -98,9 +119,10 @@ impl State {
         let hit = self.grid_hit(terminal.screen(), pt);
         gesture.dragged |= (pt.x - gesture.origin.x).abs() >= gesture.threshold.0
             || (pt.y - gesture.origin.y).abs() >= gesture.threshold.1;
-        if gesture.dragged && gesture.end != hit.boundary {
-            terminal.select(gesture.anchor.boundary, hit.boundary);
-            gesture.end = hit.boundary;
+        if gesture.dragged {
+            gesture.pointer = pt;
+            gesture.scroll_lines = hit.scroll_lines;
+            gesture.extend(&mut terminal, hit.boundary, 0);
         }
         if release && !gesture.dragged && hit.inside {
             let bytes = click_input(&terminal, gesture.anchor, gesture.modifiers);
@@ -111,13 +133,34 @@ impl State {
             self.gesture = Some(gesture);
         }
     }
+
+    pub(super) fn tick_drag_scroll(&mut self, now: Instant) {
+        let Some(mut gesture) = self.gesture.take_if(|g| {
+            g.scroll_lines != 0 && now.duration_since(g.last_scroll) >= SCROLL_INTERVAL
+        }) else {
+            return;
+        };
+        gesture.last_scroll = now;
+        let mut terminal = self.current().terminal.lock().unwrap();
+        if gesture.view != terminal.view_revision() {
+            return;
+        }
+        let moved = terminal.scroll_viewport(gesture.scroll_lines);
+        if moved != 0 {
+            let hit = self.grid_hit(terminal.screen(), gesture.pointer);
+            gesture.extend(&mut terminal, hit.boundary, moved);
+        }
+        drop(terminal);
+        self.gesture = Some(gesture);
+    }
 }
 
 fn hit_test(screen: &Screen, x: i32, y: i32, width: i32, height: i32) -> Hit {
     let (rows, cols) = screen.size();
     let right = i32::from(cols) * width;
     let inside = (0..right).contains(&x) && (0..i32::from(rows) * height).contains(&y);
-    let row = (y / height).clamp(0, i32::from(rows - 1)) as u16;
+    let pointer_row = y.div_euclid(height);
+    let row = pointer_row.clamp(0, i32::from(rows - 1)) as u16;
     let col = (x / width).clamp(0, i32::from(cols - 1)) as u16;
     let cell = screen.cell(row, col).unwrap();
     // Snap to the nearest edge of the whole glyph, including double-width cells.
@@ -127,6 +170,7 @@ fn hit_test(screen: &Screen, x: i32, y: i32, width: i32, height: i32) -> Hit {
         cell: (row, col),
         boundary: (row, col + u16::from(after)),
         inside,
+        scroll_lines: (i32::from(row) - pointer_row).clamp(-8, 8),
     }
 }
 
@@ -392,6 +436,62 @@ mod tests {
         state.update_gesture(a, true);
         state.send(b"Y".to_vec());
         find_text(state, "abYcdefX");
+    }
+
+    #[test]
+    fn holding_a_drag_outside_scrolls_and_extends_from_the_original_anchor() {
+        let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let mut state = State::new(&program, &["/d".into(), "/q".into()], 96, None).unwrap();
+        // Isolate the grid from the child so its startup output cannot move the test rows.
+        let mut grid = Terminal::new(3, 4);
+        grid.process(b"a0\r\nb1\r\nc2\r\nd34567\r\nf5\r\ng6\r\nh7\r\ni8");
+        grid.scroll(3);
+        let terminal = std::sync::Arc::new(std::sync::Mutex::new(grid));
+        state.current_mut().terminal = terminal.clone();
+        let top = state.layout.height + px(state.dpi, PADDING);
+        let x = px(state.dpi, PADDING) + state.fonts.width;
+        let anchor = POINT {
+            x,
+            y: top + state.fonts.height + 1,
+        };
+        let above = POINT { x, y: top - 1 };
+        let below = POINT {
+            x,
+            y: top + 3 * state.fonts.height,
+        };
+        assert!(state.begin_gesture(anchor));
+        let mut now = Instant::now();
+        let mut tick = |state: &mut State| {
+            now += SCROLL_INTERVAL;
+            state.tick_drag_scroll(now);
+        };
+        state.update_gesture(above, false);
+        for offset in [4, 5, 6, 6] {
+            tick(&mut state);
+            assert_eq!(terminal.lock().unwrap().screen().scrollback(), offset);
+        }
+        {
+            let mut grid = terminal.lock().unwrap();
+            grid.process(b"!");
+            assert_eq!(grid.screen().scrollback(), 6);
+            assert_eq!(grid.copy_contents(), "0\nb1\nc2\nd3456");
+            assert_eq!(grid.selected_columns(0), Some(1..4));
+            assert_eq!(grid.selected_columns(2), Some(0..4));
+        }
+        state.update_gesture(anchor, false);
+        tick(&mut state);
+        assert_eq!(terminal.lock().unwrap().screen().scrollback(), 6);
+        state.update_gesture(below, false);
+        for offset in (0..6).rev() {
+            tick(&mut state);
+            assert_eq!(terminal.lock().unwrap().screen().scrollback(), offset);
+        }
+        assert_eq!(terminal.lock().unwrap().copy_contents(), "7\nf5\ng6\nh7\ni");
+        state.update_gesture(above, true);
+        tick(&mut state);
+        let grid = terminal.lock().unwrap();
+        assert_eq!(grid.screen().scrollback(), 0);
+        assert_eq!(grid.copy_contents(), "7\nf5\ng");
     }
 
     #[test]

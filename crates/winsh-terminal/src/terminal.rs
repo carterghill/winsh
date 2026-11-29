@@ -14,10 +14,50 @@ pub struct Terminal {
 }
 
 struct Selection {
-    // Ordered insertion boundaries in the visible grid. The end is exclusive.
-    start: (u16, u16),
-    end: (u16, u16),
+    // Relative to the viewport. During a drag, the anchor can move offscreen.
+    start: (i32, u16),
+    end: (i32, u16),
     text: String,
+}
+
+impl Selection {
+    fn contents(screen: &mut Screen, start: (i32, u16), end: (i32, u16)) -> Option<String> {
+        let (rows, cols) = screen.size();
+        if start.0 >= 0 && end.0 < i32::from(rows) {
+            return Some(screen.contents_between(start.0 as u16, start.1, end.0 as u16, end.1));
+        }
+
+        // vt100 exposes one viewport at a time. Read the range a page at a
+        // time under the terminal lock, preserving soft wraps across pages.
+        let original = screen.scrollback();
+        let mut row = start.0 - original as i32;
+        let last = end.0 - original as i32;
+        if last >= i32::from(rows) {
+            return None;
+        }
+        let mut col = start.1;
+        let mut text = String::new();
+        while row <= last {
+            let offset = (-row).max(0) as usize;
+            screen.set_scrollback(offset);
+            let first = row.max(0) as u16;
+            if screen.scrollback() != offset {
+                screen.set_scrollback(original);
+                return None;
+            }
+            let count = (last - row + 1).min(i32::from(rows - first));
+            let bottom = first + (count - 1) as u16;
+            row += count;
+            let end_col = if row > last { end.1 } else { cols };
+            text.push_str(&screen.contents_between(first, col, bottom, end_col));
+            if row <= last && !screen.row_wrapped(bottom) {
+                text.push('\n');
+            }
+            col = 0;
+        }
+        screen.set_scrollback(original);
+        Some(text)
+    }
 }
 
 impl Terminal {
@@ -41,9 +81,8 @@ impl Terminal {
         self.parser.process(bytes);
         if alternate != self.screen().alternate_screen()
             || self.selection.as_ref().is_some_and(|s| {
-                self.screen()
-                    .contents_between(s.start.0, s.start.1, s.end.0, s.end.1)
-                    != s.text
+                Selection::contents(self.parser.screen_mut(), s.start, s.end).as_ref()
+                    != Some(&s.text)
             })
         {
             self.change_view();
@@ -69,13 +108,19 @@ impl Terminal {
     }
 
     pub fn scroll(&mut self, lines: i32) {
+        if self.scroll_viewport(lines) != 0 {
+            self.change_view();
+        }
+    }
+
+    /// Move the viewport and return the actual row displacement for a drag anchor.
+    pub(crate) fn scroll_viewport(&mut self, lines: i32) -> i32 {
         let current = self.screen().scrollback();
         let next = current.saturating_add_signed(lines as isize);
         self.parser.screen_mut().set_scrollback(next);
-        if self.screen().scrollback() != current {
-            self.change_view();
-        }
-        self.dirty = true;
+        let moved = self.screen().scrollback() as i32 - current as i32;
+        self.dirty |= moved != 0;
+        moved
     }
 
     pub fn follow_output(&mut self) {
@@ -97,19 +142,27 @@ impl Terminal {
     pub fn select(&mut self, anchor: (u16, u16), end: (u16, u16)) {
         let (rows, cols) = self.screen().size();
         let clamp = |(r, c): (u16, u16)| (r.min(rows - 1), c.min(cols));
-        let (anchor, end) = (clamp(anchor), clamp(end));
+        let anchor = clamp(anchor);
+        self.select_drag((i32::from(anchor.0), anchor.1), clamp(end));
+    }
+
+    pub(crate) fn select_drag(&mut self, anchor: (i32, u16), end: (u16, u16)) {
+        let end = (i32::from(end.0), end.1);
         let (start, end) = (anchor.min(end), anchor.max(end));
-        self.selection = (start != end).then(|| Selection {
-            start,
-            end,
-            text: self
-                .screen()
-                .contents_between(start.0, start.1, end.0, end.1),
-        });
+        self.selection = if start == end {
+            None
+        } else {
+            Selection::contents(self.parser.screen_mut(), start, end).map(|text| Selection {
+                start,
+                end,
+                text,
+            })
+        };
         self.dirty = true;
     }
 
     pub fn selected_columns(&self, row: u16) -> Option<Range<u16>> {
+        let row = i32::from(row);
         let s = self.selection.as_ref()?;
         if !(s.start.0..=s.end.0).contains(&row) {
             return None;

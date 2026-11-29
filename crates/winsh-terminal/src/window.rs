@@ -570,6 +570,7 @@ impl State {
     }
 
     fn tick(&mut self) -> bool {
+        self.tick_drag_scroll(Instant::now());
         if let Some(update) = self.keymap_file.as_mut().and_then(ConfigFile::poll) {
             match update {
                 Ok(map) => self.keymap = map,

@@ -81,7 +81,7 @@ impl Entry {
         let info = winapi_util::file::information(file)?;
         Ok(Self {
             path: path.to_owned(),
-            id: windows::file_id(file, &info)?,
+            id: crate::platform::file_info::file_id(file, &info)?,
             links: info.number_of_links(),
             modified: meta.modified()?,
             streams: windows::named_streams(file)?,

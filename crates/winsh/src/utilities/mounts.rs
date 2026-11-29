@@ -83,7 +83,7 @@ fn listing(volumes: &[Volume]) -> Vec<Mount> {
 
 /// Match only registered access paths. A containing-volume lookup here could
 /// turn an ordinary subdirectory into a request to detach its drive root.
-fn exact(volumes: &[Volume], target: &Path) -> io::Result<Option<Mount>> {
+pub(super) fn exact(volumes: &[Volume], target: &Path) -> io::Result<Option<Mount>> {
     let key = path_key(target.as_os_str());
     for volume in volumes {
         if let Some(path) = volume.paths.iter().find(|p| path_key(p) == key) {
@@ -121,7 +121,11 @@ fn containing(volumes: &[Volume], path: &Path) -> io::Result<Option<Mount>> {
         }))
 }
 
-fn resolve_source(shell: &Shell, volumes: &[Volume], arg: &OsStr) -> io::Result<OsString> {
+pub(super) fn resolve_source(
+    shell: &Shell,
+    volumes: &[Volume],
+    arg: &OsStr,
+) -> io::Result<OsString> {
     let name = arg
         .to_str()
         .ok_or_else(|| invalid("invalid Unicode volume source"))?;

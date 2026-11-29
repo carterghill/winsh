@@ -8,6 +8,8 @@ use std::{
 #[cfg(windows)]
 pub(crate) mod addresses;
 #[cfg(windows)]
+pub(crate) mod file_info;
+#[cfg(windows)]
 pub(crate) mod volumes;
 #[cfg(windows)]
 pub(crate) mod windows_path;

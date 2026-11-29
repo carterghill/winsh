@@ -415,6 +415,53 @@ umount -- "$target"
 Windows enforces mount permissions and may require an elevated terminal.
 Linux-specific requests such as `mount -a`, `--bind`, and `-o ro` return errors.
 
+## Disk usage, volume IDs and images
+
+| Windows utility | Examples |
+| --- | --- |
+| `du` | `du -sh .` reports a directory total. `du -h --max-depth=1 .` reports immediate subdirectory totals and the overall total. `-a` includes individual files. The depth limit affects what is printed, while deeper files still count toward totals. |
+| `blkid` | `blkid -L 'Backup Disk'` and `blkid -U "$uuid"` print a volume GUID path accepted by `mount`, `findmnt -T`, and `lsblk`. `blkid -s UUID -o value DEVICE` prints the same UUID as `lsblk -f`. |
+| `diskimage` | `diskimage attach IMAGE` attaches an ISO, VHD, or VHDX read-only without requesting a drive letter. `diskimage path IMAGE` retrieves its Windows device path in a later command or shell session. `diskimage detach IMAGE` disconnects the image. |
+
+`du` prints a size and a path separated by a tab. It measures allocated bytes
+in 1024-byte blocks by default. `-B1` shows allocated bytes and
+`--apparent-size -B1` (or `-b`) shows logical file lengths. Multiple hard
+links count once per invocation. Registered volume mounts are traversed by
+default. Use `-x` to stay on the operand's filesystem. Directory junctions
+and symbolic links are counted as entries without walking their targets.
+Errors produce diagnostics and a nonzero exit status while readable operands
+still receive totals.
+
+`blkid` without operands lists local volume GUIDs and available UUID, LABEL
+and TYPE tags. Use `-s TAG` to select a tag or `-o device` to print just
+the volume paths. A missing match or ambiguous label returns status 2.
+Quote captured paths and labels when passing them to another command.
+
+The device path printed by `attach` identifies the image as a whole. Pass it
+to `lsblk` to choose a filesystem on a multi-partition disk. For example:
+
+~~~sh
+image='backup set.vhdx'
+disk=$(diskimage attach "$image") || exit 1
+lsblk -f "$disk"
+~~~
+
+For a volume labelled `Archive` in that listing and an existing empty folder,
+the remaining steps are:
+
+~~~sh
+volume=$(blkid -L 'Archive') || exit 1
+target='C:/mnt/archive'
+mount "$volume" "$target" || exit 1
+findmnt -M "$target"
+umount "$target" || exit 1
+diskimage detach "$image"
+~~~
+
+Attachment persists after winsh exits. If an image is already attached, use
+`diskimage path` to recover its device path. Windows controls the permissions
+needed for attachment and volume mount changes.
+
 ## File utilities
 
 `ls`, `cat`, `grep`, `mkdir`, `touch`, `cp`, `mv`, and `rm` are bundled with winsh. A shell function of the same name

@@ -18,40 +18,6 @@ use windows_sys::Win32::{
 };
 
 #[allow(unsafe_code)]
-pub(super) fn file_id(
-    file: &File,
-    legacy: &winapi_util::file::Information,
-) -> io::Result<(u64, u128)> {
-    // ReFS file identifiers are 128 bits. Truncating them could alias two
-    // different files while rebuilding a hard-link group.
-    let mut info = FILE_ID_INFO::default();
-    // SAFETY: the live handle and sized output match the FileIdInfo class.
-    if unsafe {
-        GetFileInformationByHandleEx(
-            file.as_raw_handle(),
-            FileIdInfo,
-            (&raw mut info).cast(),
-            size_of_val(&info) as u32,
-        )
-    } != 0
-    {
-        return Ok((
-            info.VolumeSerialNumber,
-            u128::from_le_bytes(info.FileId.Identifier),
-        ));
-    }
-    let error = io::Error::last_os_error();
-    if matches!(
-        error.raw_os_error().map(|e| e as u32),
-        Some(ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED | ERROR_INVALID_PARAMETER)
-    ) {
-        Ok((legacy.volume_serial_number(), legacy.file_index().into()))
-    } else {
-        Err(error)
-    }
-}
-
-#[allow(unsafe_code)]
 pub(super) fn named_streams(file: &File) -> io::Result<Vec<(OsString, u64)>> {
     // FILE_STREAM_INFO is a chain of 8-byte-aligned variable-length records.
     let mut buffer = vec![0u64; 64];

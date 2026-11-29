@@ -157,6 +157,10 @@ pub(crate) struct Volume {
     pub paths: Vec<OsString>,
 }
 
+pub(crate) fn uuid(root: &str) -> Option<&str> {
+    root.strip_prefix(r"\\?\Volume{")?.strip_suffix(r"}\")
+}
+
 pub(crate) fn local_volumes() -> io::Result<Vec<Volume>> {
     let mut volumes = Vec::new();
     let mut name = [0; 64];

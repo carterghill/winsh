@@ -22,6 +22,7 @@ On Windows, use pkg install python3 or pkg install <WinGet-package-ID>.
 Use df -h on Windows to show volume usage, or df -h . for the current directory.
 Use lsblk on Windows to list disks and their partitions, or lsblk -f for filesystems.
 Use findmnt and mountpoint to check local mounts, or mount and umount to manage them.
+Use du to measure directory usage, blkid to look up volumes, and diskimage to attach images read-only.
 Use ip to show local and public IP addresses, or ip --local for local addresses only.
 
 Options:

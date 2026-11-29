@@ -299,10 +299,7 @@ pub(super) fn discover(details: bool, hardware: bool) -> io::Result<Vec<Device>>
         if optical && node.size.is_none() {
             node.size = space.map(|(size, _)| size);
         }
-        let uuid = root
-            .strip_prefix(r"\\?\Volume{")
-            .and_then(|s| s.strip_suffix(r"}\"))
-            .unwrap_or("");
+        let uuid = volumes::uuid(&root).unwrap_or("");
         let mut mounts: Vec<_> = volume
             .paths
             .iter()

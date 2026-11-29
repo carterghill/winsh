@@ -6,8 +6,9 @@ use std::{
 };
 
 use super::display_storage_path as display_path;
+use super::units::Units;
 use crate::{Shell, ShellIo, platform};
-use options::{Options, Units};
+use options::Options;
 use platform::volumes::{self, Mount};
 use unicode_width::UnicodeWidthStr;
 

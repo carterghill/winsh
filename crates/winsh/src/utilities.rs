@@ -11,7 +11,13 @@ use same_file::Handle;
 use crate::{Shell, ShellIo, platform};
 
 #[cfg(windows)]
+mod blkid;
+#[cfg(windows)]
 mod df;
+#[cfg(windows)]
+mod diskimage;
+#[cfg(windows)]
+mod du;
 mod files;
 mod grep;
 #[cfg(windows)]
@@ -23,14 +29,22 @@ mod lsblk;
 mod mounts;
 #[cfg(windows)]
 mod pkg;
+#[cfg(windows)]
+mod units;
 
 /// Utilities bundled in winsh. Embedders can run them with explicit session I/O.
 #[derive(Clone, Copy)]
 pub enum Utility {
+    #[cfg(windows)]
+    Blkid,
     Cat,
     Cp,
     #[cfg(windows)]
     Df,
+    #[cfg(windows)]
+    Diskimage,
+    #[cfg(windows)]
+    Du,
     #[cfg(windows)]
     Findmnt,
     Grep,
@@ -56,9 +70,15 @@ pub enum Utility {
 impl Utility {
     pub(crate) const COMMANDS: &'static [(&'static str, Self)] = &[
         ("cat", Self::Cat),
+        #[cfg(windows)]
+        ("blkid", Self::Blkid),
         ("cp", Self::Cp),
         #[cfg(windows)]
         ("df", Self::Df),
+        #[cfg(windows)]
+        ("diskimage", Self::Diskimage),
+        #[cfg(windows)]
+        ("du", Self::Du),
         #[cfg(windows)]
         ("findmnt", Self::Findmnt),
         ("grep", Self::Grep),
@@ -104,6 +124,24 @@ impl Utility {
             Self::Cat => ("cat", 1, cat(shell, args, io)),
             #[cfg(windows)]
             Self::Df => ("df", 1, df::run(shell, args, io)),
+            #[cfg(windows)]
+            Self::Du => (
+                "du",
+                1,
+                platform::without_error_dialogs(|| du::run(shell, args, io)),
+            ),
+            #[cfg(windows)]
+            Self::Blkid => (
+                "blkid",
+                4,
+                platform::without_error_dialogs(|| blkid::run(shell, args, io)),
+            ),
+            #[cfg(windows)]
+            Self::Diskimage => (
+                "diskimage",
+                1,
+                platform::without_error_dialogs(|| diskimage::run(shell, args, io)),
+            ),
             #[cfg(windows)]
             Self::Findmnt => (
                 "findmnt",

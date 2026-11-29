@@ -103,6 +103,9 @@ Use `lsblk` to see which disks contain those volumes, or `lsblk -f` to see
 filesystem types and labels. [Disks and partitions](docs/shell.md#disks-and-partitions)
 Use `findmnt` and `mountpoint` to inspect local mount paths, and `mount` and
 `umount` to assign or remove them. [Local volume mounts](docs/shell.md#local-volume-mounts)
+On Windows, `du -sh .` measures directory usage, `blkid -L LABEL` finds a
+volume by label, and `diskimage attach IMAGE` attaches an ISO, VHD, or VHDX
+read-only. [Disk usage, volume IDs and images](docs/shell.md#disk-usage-volume-ids-and-images)
 
 Interactive `ls` shows colored names and folder icons in a directories-first
 grid. `ls -1` gives one entry per line, and `ls >files.txt` writes plain names.

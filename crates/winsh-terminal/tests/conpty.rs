@@ -100,24 +100,31 @@ impl Harness {
     }
 
     fn wait_for(&self, text: &str) {
+        self.wait_for_screen(text, |screen| screen.contents().contains(text));
+    }
+
+    fn wait_for_screen(&self, expected: &str, matches: impl Fn(&vt100::Screen) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let contents = self.contents();
-            if contents.contains(text) {
+            if matches(self.terminal.lock().unwrap().screen()) {
                 return;
             }
             while let Some(event) = self.session.try_event() {
                 match event {
-                    Event::Error(error) => panic!("{error}; screen: {contents}"),
+                    Event::Error(error) => panic!("{error}; screen: {}", self.contents()),
                     Event::Exited(status) => {
-                        panic!("exited {status} before {text:?}; screen: {contents}")
+                        panic!(
+                            "exited {status} before {expected:?}; screen: {}",
+                            self.contents()
+                        )
                     }
                     Event::Resized(_, _) => {}
                 }
             }
             assert!(
                 Instant::now() < deadline,
-                "waiting for {text:?}; screen: {contents}"
+                "waiting for {expected:?}; screen: {}",
+                self.contents()
             );
             thread::sleep(Duration::from_millis(10));
         }
@@ -516,6 +523,62 @@ fn winsh_tab_completes_at_the_prompt() {
     harness.wait_for("\nsecond-result");
     harness.enter("exit");
     harness.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_previews_and_accepts_the_latest_matching_history_entry() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let history = tmp.path().join("history");
+    let seed = Harness::shell(&history);
+    seed.enter("echo café-older");
+    seed.enter("echo café-latest");
+    seed.enter("exit");
+    seed.wait_for_exit(0);
+
+    let h = Harness::shell(&history);
+    // Insert a missing letter, then move to the end of the corrected prefix.
+    h.session
+        .write("echo caé\x1b[Df\x1b[C".as_bytes().to_vec())
+        .unwrap();
+    h.wait_for_screen("gray suggestion after café", |screen| {
+        let (row, col) = screen.cursor_position();
+        col > 0
+            && screen.cell(row, col - 1).is_some_and(|cell| {
+                cell.contents() == "é" && cell.fgcolor() != vt100::Color::Idx(8)
+            })
+            && screen
+                .cell(row, col)
+                .is_some_and(|cell| cell.fgcolor() == vt100::Color::Idx(8))
+            && screen.contents_between(row, col, row, screen.size().1) == "-latest"
+    });
+    h.enter("\x1b[C!");
+    h.wait_for("\ncafé-latest!");
+
+    // Right inside the typed prefix moves one character. Enter submits only the draft.
+    h.enter("echo café\x1b[D\x1b[C?");
+    h.wait_for("\ncafé?");
+    h.enter("echo caf");
+    h.wait_for("\ncaf\n");
+    h.enter("exit");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_suggests_multiline_history_at_both_prompts() {
+    let h = Harness::shell(Path::new(""));
+    h.enter("echo 'first line");
+    h.enter("second line'");
+    h.wait_for("\nfirst line\nsecond line");
+
+    h.enter("echo 'fir\x1b[C accepted");
+    h.wait_for("\nfirst line\nsecond line accepted");
+    h.enter("echo 'first line");
+    h.enter("sec\x1b[C again");
+    h.wait_for("\nfirst line\nsecond line accepted again");
+    h.enter("exit");
+    h.wait_for_exit(0);
 }
 
 #[test]

@@ -12,7 +12,7 @@ use rustyline::{
     error::ReadlineError,
     highlight::Highlighter,
     hint::Hinter,
-    history::DefaultHistory,
+    history::{DefaultHistory, SearchDirection},
     validate::Validator,
 };
 #[cfg(windows)]
@@ -55,9 +55,39 @@ impl Completer for ShellCompleter {
 
 impl Hinter for ShellCompleter {
     type Hint = String;
+
+    fn hint(&self, line: &str, _: usize, ctx: &Context<'_>) -> Option<String> {
+        if line.is_empty() && self.pending.is_empty() {
+            return None;
+        }
+        let prefix = if self.pending.is_empty() {
+            Cow::Borrowed(line)
+        } else {
+            Cow::Owned(format!("{}{line}", self.pending))
+        };
+        let history = ctx.history();
+        let newest = history.len().checked_sub(1)?;
+        let matched = history
+            .starts_with(&prefix, newest, SearchDirection::Reverse)
+            .ok()??;
+        let suffix = matched.entry.strip_prefix(prefix.as_ref())?;
+        // History may contain literal terminal controls. Only render command text.
+        if suffix.is_empty()
+            || suffix
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+        {
+            return None;
+        }
+        Some(suffix.to_owned())
+    }
 }
 impl Validator for ShellCompleter {}
 impl Highlighter for ShellCompleter {
+    fn highlight_hint<'h>(&self, hint: &'h str) -> Cow<'h, str> {
+        Cow::Owned(format!("\x1b[90m{hint}\x1b[39m"))
+    }
+
     fn highlight_prompt<'b, 's: 'b, 'p: 'b>(
         &'s self,
         prompt: &'p str,

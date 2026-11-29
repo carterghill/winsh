@@ -175,6 +175,10 @@ prompts, and prompt truncation are outside the supported subset.
 
 ## Interactive history
 
+As you type, Winsh shows the rest of the most recent command that starts with
+your input in faint gray. Press → at the end of the line to accept the whole
+suggestion. Press Enter to run the text you’ve accepted or typed.
+
 At the prompt, press ↑ to recall a command, edit it, and press Enter to run it.
 Press ↓ to move forward through history and return to the line you were typing.
 Multiline commands are stored as single entries. Winsh skips blank commands,

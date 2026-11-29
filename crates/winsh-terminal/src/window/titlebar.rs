@@ -1,4 +1,5 @@
 use super::{DEFAULT_BACKGROUND, DEFAULT_FOREGROUND, rgb};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::{
     Foundation::{POINT, RECT},
     Graphics::Gdi::*,
@@ -34,6 +35,15 @@ pub(super) struct Layout {
     pub first: usize,
     pub end: usize,
     items: Vec<(Control, RECT)>,
+    motion: Option<Motion>,
+}
+
+const SLIDE_TIME: Duration = Duration::from_millis(180);
+
+struct Motion {
+    start: Instant,
+    // Horizontal edges at the start and end, in the same order as the controls.
+    edges: Vec<([i32; 2], [i32; 2])>,
 }
 
 impl Layout {
@@ -65,15 +75,6 @@ impl Layout {
         let tab_width = (available / visible.max(1) as i32).min(s(190));
         for index in first..end {
             items.push((Control::Tab(index), rect(x, s(6), x + tab_width, height)));
-            items.push((
-                Control::CloseTab(index),
-                rect(
-                    x + tab_width - s(32),
-                    s(11),
-                    x + tab_width - s(6),
-                    height - s(5),
-                ),
-            ));
             x += tab_width;
         }
         x += s(3);
@@ -99,7 +100,106 @@ impl Layout {
             first,
             end,
             items,
+            motion: None,
         }
+    }
+
+    pub fn remove_tab(&mut self, removed: usize) {
+        // Match surviving sessions across the index shift, even mid-slide.
+        self.motion = None;
+        self.items.retain_mut(|(control, _)| match control {
+            Control::Tab(i) if *i == removed => false,
+            Control::Tab(i) if *i > removed => {
+                *i -= 1;
+                true
+            }
+            _ => true,
+        });
+        self.first -= usize::from(removed < self.first);
+    }
+
+    fn strip_edges(&self) -> [i32; 2] {
+        let left = px(self.dpi, 8);
+        let tools = self
+            .items
+            .iter()
+            .find(|(c, _)| !matches!(c, Control::Tab(_)))
+            .unwrap();
+        [left, tools.1.left - px(self.dpi, 3)]
+    }
+
+    pub fn slide_from(&mut self, old: &Layout, now: Instant) {
+        let [left, right] = self.strip_edges();
+        // Keep tabs leaving the viewport visible until they reach its edge.
+        let tool_index = self.end - self.first;
+        self.items.splice(
+            tool_index..tool_index,
+            old.items.iter().filter_map(|&(c, mut r)| {
+                let Control::Tab(i) = c else { return None };
+                if (self.first..self.end).contains(&i) || r.left == r.right {
+                    return None;
+                }
+                r.left = if i < self.first { left } else { right };
+                r.right = r.left;
+                Some((c, r))
+            }),
+        );
+
+        let [old_left, old_right] = old.strip_edges();
+        let mut edges = Vec::with_capacity(self.items.len());
+        for (control, r) in &mut self.items {
+            let end = [r.left, r.right];
+            let start = if let Some((_, previous)) = old.items.iter().find(|(c, _)| c == control) {
+                [previous.left, previous.right]
+            } else {
+                let edge = match *control {
+                    Control::Tab(i) if i < old.first => old_left,
+                    Control::Tab(_) => old_right,
+                    _ => old_right + px(self.dpi, 3),
+                };
+                [edge, edge]
+            };
+            edges.push((start, end));
+            [r.left, r.right] = start;
+        }
+        if edges.iter().any(|(start, end)| start != end) {
+            self.motion = Some(Motion { start: now, edges });
+        }
+    }
+
+    pub fn advance(&mut self, now: Instant) -> bool {
+        let Some(motion) = &self.motion else {
+            return false;
+        };
+        let t = (now - motion.start).as_secs_f64() / SLIDE_TIME.as_secs_f64();
+        let remaining = (1.0 - t).max(0.0).powi(2);
+        for ((_, r), &(start, end)) in self.items.iter_mut().zip(&motion.edges) {
+            let edge =
+                |i: usize| end[i] + (f64::from(start[i] - end[i]) * remaining).round() as i32;
+            r.left = edge(0);
+            r.right = edge(1);
+        }
+        if t >= 1.0 {
+            self.motion = None;
+            self.items.retain(
+                |(c, _)| !matches!(c, Control::Tab(i) if !(self.first..self.end).contains(i)),
+            );
+        }
+        true
+    }
+
+    fn controls(&self) -> impl DoubleEndedIterator<Item = (Control, RECT)> + '_ {
+        let s = |n| px(self.dpi, n);
+        self.items.iter().flat_map(move |&(control, r)| {
+            let close = match control {
+                Control::Tab(i) if r.right - r.left >= s(68) => Some((
+                    Control::CloseTab(i),
+                    rect(r.right - s(32), s(11), r.right - s(6), self.height - s(5)),
+                )),
+                _ => None,
+            };
+            std::iter::once((control, r)).chain(close)
+        })
     }
 
     pub fn hit(&self, x: i32, y: i32) -> Option<Control> {
@@ -107,11 +207,10 @@ impl Layout {
         if y < self.resize_height {
             return None;
         }
-        self.items
-            .iter()
+        self.controls()
             .rev()
             .find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
-            .map(|(control, _)| *control)
+            .map(|(control, _)| control)
     }
 
     pub fn paint(&self, dc: HDC, state: &super::State) {
@@ -133,20 +232,12 @@ impl Layout {
             };
             fill(rect(0, 0, self.width, self.height), BAR);
             fill(rect(0, self.height - 1, self.width, self.height), EDGE);
-            for &(control, r) in &self.items {
+            for (control, r) in self.controls() {
+                if r.left >= r.right {
+                    continue;
+                }
                 let hovered = state.hover == Some(control);
-                let disabled = match control {
-                    Control::Previous => self.first == 0,
-                    Control::Next => self.end == state.tabs.len(),
-                    _ => false,
-                };
-                let color = if disabled {
-                    rgb(96, 105, 120)
-                } else if hovered {
-                    DEFAULT_FOREGROUND
-                } else {
-                    MUTED
-                };
+                let color = if hovered { DEFAULT_FOREGROUND } else { MUTED };
                 let glyph = match control {
                     Control::Tab(index) => {
                         let active = index == state.active;
@@ -167,6 +258,9 @@ impl Layout {
                             );
                         }
                         let x = r.left + s(10);
+                        if x + s(20) > r.right {
+                            continue;
+                        }
                         let y = (r.top + r.bottom - s(18)) / 2;
                         rounded(
                             rect(x, y, x + s(20), y + s(18)),
@@ -222,7 +316,7 @@ impl Layout {
                     Control::Maximize => "\u{e922}",
                     Control::CloseWindow => "\u{e8bb}",
                 };
-                if hovered && !disabled {
+                if hovered {
                     let pressed = state.pressed == Some(control);
                     let surface = if pressed { EDGE } else { HOVER };
                     match control {
@@ -249,6 +343,9 @@ fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
 }
 
 fn draw_text(dc: HDC, font: HFONT, text: &str, mut r: RECT, color: u32, flags: DRAW_TEXT_FORMAT) {
+    if r.right <= r.left {
+        return;
+    }
     let units: Vec<_> = text.encode_utf16().collect();
     // SAFETY: the DC and font are live, and DrawTextW only reads the specified units.
     unsafe {
@@ -270,12 +367,95 @@ mod tests {
     use crate::window::State;
     use std::{path::PathBuf, ptr};
 
+    fn bounds(layout: &Layout, control: Control) -> RECT {
+        layout.controls().find(|(c, _)| *c == control).unwrap().1
+    }
+
+    #[test]
+    fn closing_mid_slide_keeps_each_surviving_tab_and_close_button_together() {
+        let now = Instant::now();
+        let mut old = Layout::new(96, 1200, 5, 4, 0, false);
+        let original = bounds(&old, Control::Tab(3));
+        old.remove_tab(1);
+        let mut moving = Layout::new(96, 1200, 4, 3, 0, false);
+        moving.slide_from(&old, now);
+        assert_eq!(bounds(&moving, Control::Tab(2)).left, original.left);
+        let halfway = now + SLIDE_TIME / 2;
+        assert!(moving.advance(halfway));
+        let tab = bounds(&moving, Control::Tab(2));
+        let close = bounds(&moving, Control::CloseTab(2));
+        assert_eq!(moving.hit(tab.left + 10, 20), Some(Control::Tab(2)));
+        assert_eq!(moving.hit(close.left, 20), Some(Control::CloseTab(2)));
+        assert_eq!(close.right, tab.right - 6);
+
+        moving.remove_tab(0);
+        let mut next = Layout::new(96, 1200, 3, 2, 0, false);
+        let target = bounds(&next, Control::Tab(1)).left;
+        next.slide_from(&moving, halfway);
+        assert_eq!(bounds(&next, Control::Tab(1)).left, tab.left);
+        assert!(target < tab.left && tab.left < original.left);
+        assert!(next.advance(halfway + SLIDE_TIME));
+        assert_eq!(bounds(&next, Control::Tab(1)).left, target);
+        assert!(!next.advance(halfway + SLIDE_TIME));
+    }
+
+    #[test]
+    fn arrow_clicks_step_from_the_active_tab_and_wrap_at_both_ends() {
+        let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let mut state = State::new(&program, &[], 96, None).unwrap();
+        state.activate(Control::New).unwrap();
+        state.activate(Control::New).unwrap();
+        state.select(0);
+        state.relayout(500, false);
+        assert_eq!((state.layout.first, state.layout.end), (0, 2));
+
+        for (arrow, expected) in [
+            (Control::Next, 1),
+            (Control::Next, 2),
+            (Control::Next, 0),
+            (Control::Previous, 2),
+            (Control::Previous, 1),
+            (Control::Previous, 0),
+        ] {
+            let r = bounds(&state.layout, arrow);
+            let hit = state
+                .layout
+                .hit((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            state.activate(hit.unwrap()).unwrap();
+            assert_eq!(state.active, expected);
+            assert!((state.layout.first..state.layout.end).contains(&expected));
+        }
+    }
+
+    #[test]
+    fn overflow_scroll_reveals_the_incoming_tab_and_retires_the_outgoing_tab() {
+        let now = Instant::now();
+        let old = Layout::new(144, 1200, 12, 0, 0, false);
+        let incoming = old.end;
+        let mut next = Layout::new(144, 1200, 12, incoming, 0, false);
+        next.slide_from(&old, now);
+        let initial = bounds(&next, Control::Tab(incoming));
+        assert_eq!(initial.left, initial.right);
+        next.advance(now + SLIDE_TIME / 2);
+        for index in 0..=incoming {
+            let r = bounds(&next, Control::Tab(index));
+            assert!(r.left < r.right);
+            assert_eq!(next.hit(r.left, r.top + 1), Some(Control::Tab(index)));
+            if index < incoming {
+                assert_eq!(r.right, bounds(&next, Control::Tab(index + 1)).left);
+            }
+        }
+        next.advance(now + SLIDE_TIME);
+        assert!(next.controls().all(|(c, _)| c != Control::Tab(0)));
+        assert_eq!(next.first, 1);
+    }
+
     #[test]
     fn caption_button_highlights_reach_the_top_edge() {
         let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
         for dpi in [96, 192] {
             let mut state = State::new(&program, &[], dpi, None).unwrap();
-            state.relayout(px(dpi, 800));
+            state.relayout(px(dpi, 800), false);
             // SAFETY: the bitmap stays selected in the memory DC only while painting and sampling.
             unsafe {
                 let dc = CreateCompatibleDC(ptr::null_mut());
@@ -320,7 +500,7 @@ mod tests {
                     let layout = Layout::new(dpi, px(dpi, width), 20, active, first, false);
                     first = layout.first;
                     assert!((first..layout.end).contains(&active));
-                    for &(control, r) in &layout.items {
+                    for (control, r) in layout.controls() {
                         assert!(r.left >= 0 && r.right <= layout.width && r.left < r.right);
                         assert_eq!(
                             layout.hit((r.left + r.right) / 2, (r.top + r.bottom) / 2),

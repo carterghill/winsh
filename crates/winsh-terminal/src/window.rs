@@ -341,8 +341,8 @@ impl State {
         &mut self.tabs[self.active]
     }
 
-    fn relayout(&mut self, width: i32) {
-        self.layout = Layout::new(
+    fn relayout(&mut self, width: i32, animate: bool) {
+        let mut layout = Layout::new(
             self.dpi,
             width,
             self.tabs.len(),
@@ -350,6 +350,17 @@ impl State {
             self.layout.first,
             self.maximized,
         );
+        if animate && width > 0 {
+            let mut enabled = 0i32;
+            // SAFETY: this query writes a BOOL to the supplied address.
+            unsafe {
+                SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0);
+            }
+            if enabled != 0 {
+                layout.slide_from(&self.layout, Instant::now());
+            }
+        }
+        self.layout = layout;
         self.hover = None;
         self.pressed = None;
         self.gesture = None;
@@ -360,12 +371,21 @@ impl State {
         self.title_dirty = true;
         self.cursor_visible = true;
         self.cursor_tick = Instant::now();
-        self.relayout(self.layout.width);
+        self.relayout(self.layout.width, true);
+    }
+
+    fn select_previous_tab(&mut self) {
+        self.select((self.active + self.tabs.len() - 1) % self.tabs.len());
+    }
+
+    fn select_next_tab(&mut self) {
+        self.select((self.active + 1) % self.tabs.len());
     }
 
     fn close(&mut self, index: usize) {
         self.tabs.remove(index);
         if !self.tabs.is_empty() {
+            self.layout.remove_tab(index);
             let active = self.active - usize::from(index < self.active);
             self.select(active.min(self.tabs.len() - 1));
         }
@@ -405,8 +425,8 @@ impl State {
                 self.tabs.push(tab);
                 self.select(self.tabs.len() - 1);
             }
-            Control::Previous if self.layout.first > 0 => self.select(self.layout.first - 1),
-            Control::Next if self.layout.end < self.tabs.len() => self.select(self.layout.end),
+            Control::Previous => self.select_previous_tab(),
+            Control::Next => self.select_next_tab(),
             _ => {}
         }
         Ok(())
@@ -417,7 +437,7 @@ impl State {
         if width <= 0 || height <= 0 {
             return;
         } // A minimized window has no grid.
-        self.relayout(width);
+        self.relayout(width, false);
         let padding = px(self.dpi, PADDING);
         let columns = ((width - 2 * padding) / self.fonts.width).clamp(1, 1000) as u16;
         let rows =
@@ -455,10 +475,8 @@ impl State {
                 }
             }
             Action::CloseTab => self.close(self.active),
-            Action::PreviousTab => {
-                self.select((self.active + self.tabs.len() - 1) % self.tabs.len())
-            }
-            Action::NextTab => self.select((self.active + 1) % self.tabs.len()),
+            Action::PreviousTab => self.select_previous_tab(),
+            Action::NextTab => self.select_next_tab(),
             Action::WordLeft | Action::WordRight => {
                 let key = if action == Action::WordLeft {
                     Key::Left
@@ -645,10 +663,15 @@ impl State {
             if target.is_null() {
                 return;
             }
-            let mut client = RECT::default();
-            GetClientRect(hwnd, &mut client);
+            let dirty = paint.rcPaint;
+            let width = dirty.right - dirty.left;
+            let height = dirty.bottom - dirty.top;
+            if width <= 0 || height <= 0 {
+                EndPaint(hwnd, &paint);
+                return;
+            }
             let memory = CreateCompatibleDC(target);
-            let bitmap = CreateCompatibleBitmap(target, client.right.max(1), client.bottom.max(1));
+            let bitmap = CreateCompatibleBitmap(target, width, height);
             if memory.is_null() || bitmap.is_null() {
                 if !bitmap.is_null() {
                     DeleteObject(bitmap);
@@ -660,26 +683,23 @@ impl State {
                 return;
             }
             let previous_bitmap = SelectObject(memory, bitmap);
+            // Draw in client coordinates into a bitmap covering just the damage.
+            SetViewportOrgEx(memory, -dirty.left, -dirty.top, ptr::null_mut());
             let previous_font = SelectObject(memory, self.fonts.text(0));
             let background = CreateSolidBrush(DEFAULT_BACKGROUND);
-            FillRect(memory, &client, background);
+            FillRect(memory, &dirty, background);
             DeleteObject(background);
 
             if !self.tabs.is_empty() {
-                self.layout.paint(memory, self);
-                if paint.rcPaint.bottom > self.layout.height {
+                if dirty.top < self.layout.height {
+                    self.layout.paint(memory, self);
+                }
+                if dirty.bottom > self.layout.height {
                     self.paint_terminal(memory);
                 }
             }
             BitBlt(
-                target,
-                0,
-                0,
-                client.right,
-                client.bottom,
-                memory,
-                0,
-                0,
+                target, dirty.left, dirty.top, width, height, memory, dirty.left, dirty.top,
                 SRCCOPY,
             );
             SelectObject(memory, previous_font);
@@ -1044,6 +1064,20 @@ unsafe extern "system" fn window_proc(
             }
             WM_TIMER if !state.is_null() => {
                 let redraw = (*state).tick();
+                if (*state).layout.advance(Instant::now()) {
+                    let mut pt = POINT::default();
+                    (*state).hover = if GetCursorPos(&mut pt) != 0
+                        && WindowFromPoint(pt) == hwnd
+                        && ScreenToClient(hwnd, &mut pt) != 0
+                    {
+                        (*state).layout.hit(pt.x, pt.y)
+                    } else {
+                        None
+                    };
+                    if !redraw {
+                        invalidate_bar(hwnd, &(*state).layout);
+                    }
+                }
                 refresh(hwnd, state, redraw);
                 0
             }

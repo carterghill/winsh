@@ -67,8 +67,9 @@ New tabs use the same executable and arguments. By default they open in the
 active tab's working directory.
 Each winsh tab shows the name of its current folder and updates when you change
 directories. At a drive root, the tab shows the drive (for example, `C:\`).
-Click a tab to switch sessions. When the strip fills up, the chevrons reveal
-more tabs on either side. Drag the space beside the tabs to move the window.
+Click a tab to switch sessions. When the strip fills up, the left and right
+arrows switch one tab per click and wrap at the ends, just like Ctrl+Left and
+Ctrl+Right. Drag the space beside the tabs to move the window.
 
 | Default input | Behavior |
 | --- | --- |

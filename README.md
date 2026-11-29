@@ -99,6 +99,8 @@ descriptor handling, exit statuses, and the supported subset.
 See the [utility options and exit statuses](docs/shell.md#file-utilities).
 On Windows, `df -h .` reports space on the volume containing the current
 directory. See [disk space](docs/shell.md#disk-space) for script examples.
+Use `lsblk` to see which disks contain those volumes, or `lsblk -f` to see
+filesystem types and labels. [Disks and partitions](docs/shell.md#disks-and-partitions)
 
 Interactive `ls` shows colored names and folder icons in a directories-first
 grid. `ls -1` gives one entry per line, and `ls >files.txt` writes plain names.

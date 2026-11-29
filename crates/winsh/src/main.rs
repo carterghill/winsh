@@ -20,6 +20,7 @@ With no arguments, read commands from the terminal or standard input.
 Bundled utilities include cat, cp, grep, ls, mkdir, mv, rm, and touch.
 On Windows, use pkg install python3 or pkg install <WinGet-package-ID>.
 Use df -h on Windows to show volume usage, or df -h . for the current directory.
+Use lsblk on Windows to list disks and their partitions, or lsblk -f for filesystems.
 Use ip to show local and public IP addresses, or ip --local for local addresses only.
 
 Options:

@@ -5,23 +5,13 @@ use std::{
     path::Path,
 };
 
+use super::display_storage_path as display_path;
 use crate::{Shell, ShellIo, platform};
 use options::{Options, Units};
+use platform::volumes::{self, Mount};
 use unicode_width::UnicodeWidthStr;
-use volumes::Mount;
 
 mod options;
-mod volumes;
-
-fn display_path(path: &OsStr) -> String {
-    let path = path.to_string_lossy();
-    // Extended paths (especially volume GUID roots) require native separators.
-    if path.starts_with(r"\\?\") {
-        path.into_owned()
-    } else {
-        path.replace('\\', "/")
-    }
-}
 
 #[derive(Clone, Copy, Default)]
 struct Space {

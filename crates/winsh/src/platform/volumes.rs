@@ -18,7 +18,7 @@ use windows_sys::Win32::{
     Storage::FileSystem::*,
 };
 
-pub(super) struct Mount {
+pub(crate) struct Mount {
     pub source: OsString,
     pub target: OsString,
 }
@@ -55,7 +55,7 @@ fn source(target: &OsStr) -> OsString {
     }
 }
 
-pub(super) fn containing(path: &Path) -> io::Result<Mount> {
+pub(crate) fn containing(path: &Path) -> io::Result<Mount> {
     // GetVolumePathName accepts nonexistent files. df requires an existing operand.
     fs::metadata(path)?;
     let normalized = std::path::absolute(path)?;
@@ -130,9 +130,13 @@ impl Drop for VolumeSearch {
     }
 }
 
-pub(super) fn mounts(all: bool) -> io::Result<Vec<Mount>> {
-    let mut mounts = Vec::new();
-    let mut listed = HashSet::new();
+pub(crate) struct Volume {
+    pub name: OsString,
+    pub paths: Vec<OsString>,
+}
+
+pub(crate) fn local_volumes() -> io::Result<Vec<Volume>> {
+    let mut volumes = Vec::new();
     let mut name = [0; 64];
     // SAFETY: name holds a volume GUID path including its terminator.
     let handle = unsafe { FindFirstVolumeW(name.as_mut_ptr(), name.len() as u32) };
@@ -141,21 +145,11 @@ pub(super) fn mounts(all: bool) -> io::Result<Vec<Mount>> {
     }
     let search = VolumeSearch(handle);
     loop {
-        let volume = string(&name);
-        let mut paths = mount_paths(&volume)?;
-        let source = preferred_source(&volume, &paths);
-        // Prefer a drive root when one volume has multiple access paths.
-        paths.sort_by_key(|path| path.len());
-        listed.extend(paths.iter().map(|p| p.to_ascii_lowercase()));
-        if all && paths.is_empty() {
-            paths.push(volume.clone());
-        } else if !all {
-            paths.truncate(1);
-        }
-        mounts.extend(paths.into_iter().map(|target| Mount {
-            source: source.clone(),
-            target,
-        }));
+        let name_value = string(&name);
+        volumes.push(Volume {
+            paths: mount_paths(&name_value)?,
+            name: name_value,
+        });
         // SAFETY: search is live and the writable buffer size is correct.
         if unsafe { FindNextVolumeW(search.0, name.as_mut_ptr(), name.len() as u32) } == 0 {
             let err = io::Error::last_os_error();
@@ -164,6 +158,26 @@ pub(super) fn mounts(all: bool) -> io::Result<Vec<Mount>> {
             }
             return Err(err);
         }
+    }
+    Ok(volumes)
+}
+
+pub(crate) fn mounts(all: bool) -> io::Result<Vec<Mount>> {
+    let mut mounts = Vec::new();
+    let mut listed = HashSet::new();
+    for Volume { name, mut paths } in local_volumes()? {
+        let source = preferred_source(&name, &paths);
+        paths.sort_by_key(|path| path.len());
+        listed.extend(paths.iter().map(|p| p.to_ascii_lowercase()));
+        if all && paths.is_empty() {
+            paths.push(name);
+        } else if !all {
+            paths.truncate(1);
+        }
+        mounts.extend(paths.into_iter().map(|target| Mount {
+            source: source.clone(),
+            target,
+        }));
     }
     // SAFETY: GetLogicalDrives takes no arguments.
     let drives = unsafe { GetLogicalDrives() };
@@ -192,38 +206,52 @@ impl Mount {
     }
 
     pub fn fs_type(&self) -> Option<String> {
-        let mut buf = [0; 256];
-        // SAFETY: unused outputs are null; buf is writable for the stated length.
-        let ok = unsafe {
-            GetVolumeInformationW(
-                wide(&self.target).as_ptr(),
-                ptr::null_mut(),
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                buf.as_mut_ptr(),
-                buf.len() as u32,
-            )
-        };
-        (ok != 0).then(|| string(&buf).to_string_lossy().to_ascii_lowercase())
+        filesystem(&self.target).map(|(kind, _)| kind)
     }
 
     pub fn capacity(&self) -> io::Result<(u64, u64)> {
-        let (mut available, mut size) = (0, 0);
-        // SAFETY: root is terminated; the two writable counters refer to the
-        // calling user so that quota-limited size and available are consistent.
-        if unsafe {
-            GetDiskFreeSpaceExW(
-                wide(&self.target).as_ptr(),
-                &mut available,
-                &mut size,
-                ptr::null_mut(),
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok((size, available))
+        capacity(&self.target)
     }
+}
+
+pub(crate) fn filesystem(root: &OsStr) -> Option<(String, String)> {
+    let mut buf = [0; 256];
+    let mut label = [0; 261];
+    // SAFETY: unused outputs are null; buf is writable for the stated length.
+    let ok = unsafe {
+        GetVolumeInformationW(
+            wide(root).as_ptr(),
+            label.as_mut_ptr(),
+            label.len() as u32,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            buf.as_mut_ptr(),
+            buf.len() as u32,
+        )
+    };
+    (ok != 0).then(|| {
+        (
+            string(&buf).to_string_lossy().to_ascii_lowercase(),
+            string(&label).to_string_lossy().into_owned(),
+        )
+    })
+}
+
+pub(crate) fn capacity(root: &OsStr) -> io::Result<(u64, u64)> {
+    let (mut available, mut size) = (0, 0);
+    // SAFETY: root is terminated; the two writable counters refer to the
+    // calling user so that quota-limited size and available are consistent.
+    if unsafe {
+        GetDiskFreeSpaceExW(
+            wide(root).as_ptr(),
+            &mut available,
+            &mut size,
+            ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((size, available))
 }

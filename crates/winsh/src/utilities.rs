@@ -18,6 +18,8 @@ mod grep;
 mod ip;
 mod ls;
 #[cfg(windows)]
+mod lsblk;
+#[cfg(windows)]
 mod pkg;
 
 /// Utilities bundled in winsh. Embedders can run them with explicit session I/O.
@@ -31,6 +33,8 @@ pub enum Utility {
     #[cfg(windows)]
     Ip,
     Ls,
+    #[cfg(windows)]
+    Lsblk,
     Mkdir,
     Mv,
     #[cfg(windows)]
@@ -49,6 +53,8 @@ impl Utility {
         #[cfg(windows)]
         ("ip", Self::Ip),
         ("ls", Self::Ls),
+        #[cfg(windows)]
+        ("lsblk", Self::Lsblk),
         ("mkdir", Self::Mkdir),
         ("mv", Self::Mv),
         #[cfg(windows)]
@@ -85,6 +91,8 @@ impl Utility {
             Self::Ip => ("ip", 1, ip::run(shell, args, io)),
             Self::Ls => ("ls", 2, ls::run(shell, args, io)),
             #[cfg(windows)]
+            Self::Lsblk => ("lsblk", 1, lsblk::run(args, io)),
+            #[cfg(windows)]
             Self::Pkg => ("pkg", 1, pkg::run(shell, args, io)),
             Self::Mkdir => return files::run(self, "mkdir", "p", shell, args, io),
             Self::Touch => return files::run(self, "touch", "acm", shell, args, io),
@@ -107,6 +115,16 @@ fn operands(files: &[OsString]) -> impl Iterator<Item = &OsStr> {
         .iter()
         .map(OsString::as_os_str)
         .chain(files.is_empty().then_some(OsStr::new("-")))
+}
+
+#[cfg(windows)]
+fn display_storage_path(path: &OsStr) -> String {
+    let path = path.to_string_lossy();
+    if path.starts_with(r"\\?\") {
+        path.into_owned()
+    } else {
+        path.replace('\\', "/")
+    }
 }
 
 fn output_id(io: &ShellIo) -> io::Result<Option<Handle>> {

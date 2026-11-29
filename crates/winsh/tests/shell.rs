@@ -92,6 +92,67 @@ fn quote(value: impl AsRef<std::ffi::OsStr>) -> String {
 
 #[cfg(windows)]
 #[test]
+fn lsblk_paths_round_trip_through_script_pipelines() {
+    let mut f = Fixture::new();
+    let result = f.run(
+        r#"
+        lsblk -alnpo NAME > devices &&
+        while IFS= read -r path; do
+            lsblk -dnpo NAME -- "$path" || exit 1
+        done < devices
+    "#,
+    );
+    assert_eq!(result, Outcome::Continue(0), "{}", f.err());
+    let listed = fs::read_to_string(f.root.0.join("devices")).unwrap();
+    assert!(!listed.trim().is_empty());
+    assert_eq!(f.out(), listed);
+    let path = listed.lines().next().unwrap();
+    assert_eq!(
+        f.run(&format!("lsblk -dn -o NAME {} unknown-device", quote(path))),
+        Outcome::Continue(64)
+    );
+    assert_eq!(f.run("lsblk unknown-device"), Outcome::Continue(32));
+    assert_eq!(f.run("lsblk -o BAD_COLUMN"), Outcome::Continue(1));
+}
+
+#[cfg(windows)]
+#[test]
+fn lsblk_reports_partition_parents_and_machine_readable_fields() {
+    let mut f = Fixture::new();
+    assert_eq!(
+        f.run("lsblk -Jb -o NAME,PKNAME,TYPE,SIZE,MOUNTPOINTS > tree"),
+        Outcome::Continue(0)
+    );
+    let tree: serde_json::Value =
+        serde_json::from_slice(&fs::read(f.root.0.join("tree")).unwrap()).unwrap();
+    let roots = tree["blockdevices"].as_array().unwrap();
+    assert!(!roots.is_empty());
+    for root in roots {
+        assert!(root["pkname"].is_null());
+        assert!(root["size"].is_null() || root["size"].is_u64());
+        if let Some(children) = root["children"].as_array() {
+            for child in children {
+                assert_eq!(child["pkname"], root["name"]);
+                assert_eq!(child["type"], "part");
+                assert!(child["mountpoints"].is_array());
+            }
+        }
+    }
+    assert_eq!(f.run("lsblk -fJl --output=+TYPE"), Outcome::Continue(0));
+    let flat: serde_json::Value = serde_json::from_str(&f.out()).unwrap();
+    assert!(
+        flat["blockdevices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r.get("children").is_none()
+                && r.get("fstype").is_some()
+                && r.get("type").is_some())
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn df_paths_round_trip_through_script_pipelines() {
     let mut f = Fixture::new();
     let command = r#"

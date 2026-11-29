@@ -351,6 +351,38 @@ df -a --output=target | {
 selection. Successful operands still produce rows when another operand fails.
 Windows inode counts and the `-i` option are unsupported.
 
+## Disks and partitions
+
+On Windows, `lsblk` shows disks and optical drives, their partition sizes,
+and any drive letters or mounted directories. A partition with an empty mount
+column has no reported mount point. Names use the Windows disk and partition
+numbers. For example, `disk0p3` means partition 3 of disk 0. You can select a
+disk or partition by its printed name, its device path, or a volume mount point.
+
+~~~sh
+lsblk -f
+lsblk -no PKNAME C:/
+lsblk -Jb -o NAME,TYPE,SIZE,MOUNTPOINTS
+~~~
+
+| Option | Behavior |
+| --- | --- |
+| `-f` | Show filesystem type, label, Windows volume GUID (`UUID`), available space, usage percentage and mount points. |
+| `-a`, `-d`, `-l` | Include empty removable devices, omit children, or flatten the tree, respectively. |
+| `-b`, `-p`, `-n` | Print sizes in bytes, use native device paths for names, or omit headings. |
+| `-o LIST` | Choose columns in order. Use `-o +MODEL` to append the hardware model or `--list-columns` to see available fields. |
+| `-J` | Emit JSON with a `blockdevices` array. Including `NAME` enables nested `children` unless `-l` is set. Mount points are arrays, and byte sizes are numbers with `-b`. |
+| `-t`, `-D` | Show logical and physical sector sizes, or Windows TRIM status. Unavailable properties are blank in text and null in JSON. |
+
+For scripts, `lsblk -dn -o NAME` prints one top-level name per line that can
+be passed back to `lsblk`. Use `MOUNTPOINT` for a path to pass to `df`, and
+`MOUNTPOINTS` for every mount path. `PATH` identifies the device itself.
+The tree follows disk layouts and local volume associations exposed by Windows.
+A driver that withholds its layout can limit which partitions are visible.
+The tree does not describe the physical members of Storage Spaces or spanned volumes.
+An unknown operand produces a diagnostic and status 32 if none matched, or
+64 if some matched. Invalid options and discovery errors return status 1.
+
 ## File utilities
 
 `ls`, `cat`, `grep`, `mkdir`, `touch`, `cp`, `mv`, and `rm` are bundled with winsh. A shell function of the same name

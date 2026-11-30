@@ -512,8 +512,21 @@ impl State {
                 }
             }
             Action::Copy => {
-                let text = self.current().terminal.lock().unwrap().copy_contents();
-                copy_text(hwnd, &text);
+                let tab = self.current();
+                let terminal = tab.terminal.lock().unwrap();
+                if !terminal.has_selection() && tab.session.has_prompt_selection() {
+                    // Let the shell copy the original input, including wrapped or offscreen text.
+                    let _ = tab.session.write(input::key(
+                        Key::Insert,
+                        Modifiers {
+                            control: true,
+                            ..Modifiers::default()
+                        },
+                        false,
+                    ));
+                } else {
+                    copy_text(hwnd, &terminal.copy_contents());
+                }
             }
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let lines = i32::from(self.size.0).saturating_sub(1);

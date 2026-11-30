@@ -335,6 +335,47 @@ fn winsh_new_profile_and_custom_prompt_in_a_live_terminal() {
 
 #[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_shift_arrows_select_and_edit_prompt_text() {
+    let h = Harness::shell(Path::new(""));
+    h.session
+        .write("echo café-x tail".as_bytes().to_vec())
+        .unwrap();
+    h.wait_for("café-x tail");
+    // Start between é and -, select left one grapheme, then reverse past the anchor.
+    h.session
+        .write(b"\x1b[1;3D\x1b[1;3D\x1b[D\x1b[1;2D".to_vec())
+        .unwrap();
+    let selected = |screen: &vt100::Screen| {
+        let row = screen.cursor_position().0;
+        (0..screen.size().1)
+            .filter_map(|col| screen.cell(row, col))
+            .filter(|cell| cell.inverse())
+            .map(|cell| cell.contents())
+            .collect::<String>()
+    };
+    h.wait_for_screen("highlighted é", |screen| selected(screen) == "é");
+    h.session.write(b"\x1b[1;2C\x1b[1;4C".to_vec()).unwrap();
+    h.wait_for_screen("highlighted -x", |screen| selected(screen) == "-x");
+    h.session.write(b"!\r".to_vec()).unwrap();
+    h.wait_for("\ncafé! tail\n");
+    // Physical Shift+Alt+Left selects only the last word. Delete removes it.
+    h.session
+        .write(b"echo one two\x1b[37;75;0;1;274;1_\x1b[37;75;0;0;274;1_".to_vec())
+        .unwrap();
+    h.wait_for_screen("highlighted two", |screen| selected(screen) == "two");
+    h.session.write(b"\x1b[3~done\r".to_vec()).unwrap();
+    h.wait_for("\none done\n");
+    // Collapse to the left edge, then select twice toward the right and backspace.
+    h.session
+        .write(b"echo abcdef\x1b[1;4D\x1b[D\x1b[1;2C\x1b[1;2C\x7f\r".to_vec())
+        .unwrap();
+    h.wait_for("\ncdef\n");
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_interactive_smoke() {
     let harness = Harness::shell(Path::new(""));
 

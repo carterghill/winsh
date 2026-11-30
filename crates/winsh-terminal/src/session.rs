@@ -57,6 +57,7 @@ pub enum Event {
 pub struct Session {
     pub(crate) initial_directory: PathBuf,
     stop_event: Vec<u16>,
+    selection_event: Vec<u16>,
     input: mpsc::Sender<Vec<u8>>,
     control: mpsc::Sender<Control>,
     events: mpsc::Receiver<Event>,
@@ -96,6 +97,7 @@ impl Session {
             NEXT_SESSION.fetch_add(1, Ordering::Relaxed)
         );
         let stop_event = wide(OsStr::new(&name))?;
+        let selection_event = wide(OsStr::new(&format!("{name}-selection")))?;
         let mut resources = Resources::create(program, arguments, rows, columns, &name, directory)?;
         let mut output = resources.console.output.take().expect("new output pipe");
         let (input, writes) = mpsc::channel::<Vec<u8>>();
@@ -199,6 +201,7 @@ impl Session {
         Ok(Self {
             initial_directory: directory.to_owned(),
             stop_event,
+            selection_event,
             input,
             control,
             events,
@@ -234,6 +237,17 @@ impl Session {
             return Err(io::Error::last_os_error());
         }
         Ok(true)
+    }
+
+    pub(crate) fn has_prompt_selection(&self) -> bool {
+        // The prompt holds this named event only while it displays a selection.
+        // SAFETY: the name is NUL terminated. Close the handle on success.
+        let raw = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, self.selection_event.as_ptr()) };
+        if raw.is_null() {
+            return false;
+        }
+        drop(unsafe { OwnedHandle::from_raw_handle(raw) });
+        true
     }
 
     pub fn resize(&self, rows: u16, columns: u16) {

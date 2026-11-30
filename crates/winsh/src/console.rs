@@ -45,14 +45,17 @@ pub fn read_line_unbuffered(input: &mut File, line: &mut String) -> io::Result<u
 }
 
 #[cfg(windows)]
-pub use windows::{Handler, read_line, report_directory};
+pub use windows::{Handler, advertise_selection, read_line, report_directory};
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod windows {
     use std::{
         io::{self, Write},
-        os::windows::ffi::OsStrExt,
+        os::windows::{
+            ffi::OsStrExt,
+            io::{FromRawHandle, OwnedHandle},
+        },
         path::Path,
     };
     use windows_sys::Win32::{
@@ -63,6 +66,22 @@ mod windows {
             STD_INPUT_HANDLE, SetConsoleCtrlHandler, SetConsoleTitleW,
         },
     };
+
+    pub fn advertise_selection() -> Option<OwnedHandle> {
+        let mut name = std::env::var_os("WINSH_TERMINAL_STOP_EVENT")?;
+        name.push("-selection");
+        let wide: Vec<_> = name.encode_wide().chain([0]).collect();
+        // SAFETY: the name is NUL terminated. The caller owns the resulting handle.
+        let raw = unsafe {
+            windows_sys::Win32::System::Threading::CreateEventW(
+                std::ptr::null(),
+                0,
+                0,
+                wide.as_ptr(),
+            )
+        };
+        (!raw.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(raw) })
+    }
 
     pub fn report_directory(cwd: &Path) {
         let name = cwd.file_name().unwrap_or(cwd.as_os_str());

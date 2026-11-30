@@ -938,6 +938,7 @@ name = "winsh"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "clipboard-win",
  "embed-resource",
  "libc",
  "regex",

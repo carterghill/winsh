@@ -76,6 +76,8 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | +, Ctrl+T, or Ctrl+Shift+T | Open a tab. |
 | Ctrl+Left / Ctrl+Right | Switch to the previous / next tab, wrapping at the ends. Ctrl+Shift+Tab / Ctrl+Tab also work. |
 | Alt+Left / Alt+Right | Move one word left / right at the winsh prompt. |
+| Shift+Left / Shift+Right | Extend or shrink the selection by one character at the winsh prompt. Typing replaces the selection. Backspace or Delete removes it. |
+| Shift+Alt+Left / Shift+Alt+Right | Extend or shrink the selection using the same word boundaries as Alt+Left / Alt+Right. |
 | Tab's × or Ctrl+Shift+W | Close that tab or the active tab, respectively. Closing the last tab closes the window. |
 | Text, Enter, Backspace | Console input and editing supplied by the hosted program. |
 | Shift+Enter | Insert a newline at the winsh prompt or in the Codex composer. Plain Enter still submits. |

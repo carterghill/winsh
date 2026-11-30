@@ -7,12 +7,13 @@ use std::{
 };
 
 use rustyline::{
-    CompletionType, Config, Context, Editor, Helper,
+    Changeset, CompletionType, Config, Context, Editor, Event, EventHandler, Helper,
     completion::{Completer, Pair},
     error::ReadlineError,
-    highlight::Highlighter,
+    highlight::{CmdKind, Highlighter},
     hint::Hinter,
     history::{DefaultHistory, SearchDirection},
+    line_buffer::LineBuffer,
     validate::Validator,
 };
 #[cfg(windows)]
@@ -23,12 +24,15 @@ use std::sync::{
 use winsh::{CompletionContext, Shell, ShellIo};
 
 use crate::console;
+mod selection;
+use selection::InputSelection;
 
 struct ShellCompleter {
     session: CompletionContext,
     pending: String,
     styled_prompt: String,
     autosuggestions: bool,
+    selection: InputSelection,
 }
 
 impl Completer for ShellCompleter {
@@ -40,6 +44,15 @@ impl Completer for ShellCompleter {
         pos: usize,
         _: &Context<'_>,
     ) -> rustyline::Result<(usize, Vec<Pair>)> {
+        if self.selection.has_edit() {
+            return Ok((
+                pos,
+                vec![Pair {
+                    display: String::new(),
+                    replacement: String::new(),
+                }],
+            ));
+        }
         let before = format!("{}{}", self.pending, &line[..pos]);
         let candidates = self
             .session
@@ -51,6 +64,12 @@ impl Completer for ShellCompleter {
             })
             .collect();
         Ok((pos, candidates))
+    }
+
+    fn update(&self, line: &mut LineBuffer, start: usize, elected: &str, changes: &mut Changeset) {
+        if !self.selection.apply_edit(line, changes) {
+            line.replace(start..line.pos(), elected, changes);
+        }
     }
 }
 
@@ -85,6 +104,14 @@ impl Hinter for ShellCompleter {
 }
 impl Validator for ShellCompleter {}
 impl Highlighter for ShellCompleter {
+    fn highlight<'l>(&self, line: &'l str, pos: usize) -> Cow<'l, str> {
+        self.selection.highlight(line, pos)
+    }
+
+    fn highlight_char(&self, _: &str, pos: usize, kind: CmdKind) -> bool {
+        self.selection.needs_highlight(pos, kind)
+    }
+
     fn highlight_hint<'h>(&self, hint: &'h str) -> Cow<'h, str> {
         Cow::Owned(format!("\x1b[90m{hint}\x1b[39m"))
     }
@@ -143,13 +170,21 @@ impl Input {
             {
                 editor.autosuggestions = enabled;
             }
+            let selection = InputSelection::default();
+            editor.lines.bind_sequence(
+                Event::Any,
+                EventHandler::Conditional(Box::new(selection.clone())),
+            );
             editor.lines.set_helper(Some(ShellCompleter {
                 session: shell.completion_context(),
                 pending: pending.to_owned(),
                 styled_prompt: prompt.display,
                 autosuggestions: editor.autosuggestions,
+                selection: selection.clone(),
             }));
-            return match editor.lines.readline(&prompt.visible) {
+            let result = editor.lines.readline(&prompt.visible);
+            selection.clear();
+            return match result {
                 Ok(source) => {
                     *line = source;
                     #[cfg(windows)]
@@ -220,10 +255,6 @@ impl CommandEditor {
         let mut lines = LineEditor::with_config(config).map_err(io::Error::other)?;
         #[cfg(windows)]
         let eof = {
-            lines.bind_sequence(
-                rustyline::KeyEvent(rustyline::KeyCode::Enter, rustyline::Modifiers::SHIFT),
-                rustyline::Cmd::Newline,
-            );
             let eof = ConsoleEof::default();
             lines.bind_sequence(
                 rustyline::KeyEvent::ctrl('Z'),

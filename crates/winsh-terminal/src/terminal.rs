@@ -182,6 +182,11 @@ impl Terminal {
             .map_or_else(|| self.screen().contents(), |s| s.text.clone())
     }
 
+    #[cfg(windows)]
+    pub(crate) fn has_selection(&self) -> bool {
+        self.selection.is_some()
+    }
+
     pub fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
     }

@@ -86,6 +86,7 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | Ctrl+C | Send an interrupt through ConPTY; winsh keeps the session open. |
 | Ctrl+Z | Stop a foreground winsh job. At the shell prompt, send Windows end-of-input. |
 | Ctrl+Shift+V or Shift+Insert | Paste Unicode clipboard text; bracketed paste when requested by the application. |
+| Drop files or folders from File Explorer | Insert their full paths at the cursor in the active tab. Each path is quoted and multiple paths are separated by spaces. Press Enter when the command is ready. |
 | Left click | Position the cursor in the current input line. Programs that request mouse input receive the click and choose where to place the cursor. |
 | Left drag | Highlight text. Hold the pointer above or below the text area to keep scrolling and extend the selection. Dragging leaves the editing cursor in place. |
 | Ctrl+Shift+C | Copy the highlighted text. With no selection, copy the visible screen. |

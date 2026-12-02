@@ -28,6 +28,7 @@ use windows_sys::{
                 GetDpiForSystem, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
             },
             Input::KeyboardAndMouse::*,
+            Shell::{DragFinish, HDROP},
             WindowsAndMessaging::*,
         },
     },
@@ -40,6 +41,7 @@ use crate::{
     terminal::Terminal,
 };
 
+mod file_drop;
 mod fonts;
 mod keyboard;
 mod keymap;
@@ -95,12 +97,20 @@ pub fn run(program: &Path, arguments: &[OsString]) -> io::Result<i32> {
         bottom: 30 * state.fonts.height + 2 * px(dpi, PADDING) + state.layout.height,
     };
     // SAFETY: initialized rectangle and the style used for CreateWindowExW.
-    unsafe { AdjustWindowRectExForDpi(&mut rectangle, WS_OVERLAPPEDWINDOW, 0, 0, dpi) };
+    unsafe {
+        AdjustWindowRectExForDpi(
+            &mut rectangle,
+            WS_OVERLAPPEDWINDOW,
+            0,
+            WS_EX_ACCEPTFILES,
+            dpi,
+        )
+    };
     // SAFETY: state is boxed and stays alive through the entire message loop.
     // WM_NCCREATE borrows its pointer; WM_NCDESTROY clears the window's copy.
     let hwnd = unsafe {
         CreateWindowExW(
-            0,
+            WS_EX_ACCEPTFILES,
             class.lpszClassName,
             w!("winsh"),
             WS_OVERLAPPEDWINDOW,
@@ -462,6 +472,17 @@ impl State {
         let _ = tab.session.write(bytes);
     }
 
+    fn paste(&mut self, text: &str) {
+        let bracketed = self
+            .current()
+            .terminal
+            .lock()
+            .unwrap()
+            .screen()
+            .bracketed_paste();
+        self.send(input::paste(text, bracketed));
+    }
+
     fn shortcut(&mut self, code: u16, modifiers: Modifiers, repeat: bool, hwnd: HWND) -> bool {
         let Some(action) = self.keymap.action(code, modifiers) else {
             return false;
@@ -501,14 +522,7 @@ impl State {
             }
             Action::Paste => {
                 if let Some(text) = clipboard_text(hwnd) {
-                    let bracketed = self
-                        .current()
-                        .terminal
-                        .lock()
-                        .unwrap()
-                        .screen()
-                        .bracketed_paste();
-                    self.send(input::paste(&text, bracketed));
+                    self.paste(&text);
                 }
             }
             Action::Copy => {
@@ -1093,6 +1107,21 @@ unsafe extern "system" fn window_proc(
                     }
                 }
                 refresh(hwnd, state, redraw);
+                0
+            }
+            WM_DROPFILES => {
+                let drop = wparam as HDROP;
+                if !state.is_null() && !(*state).tabs.is_empty() {
+                    match file_drop::text(drop, &(*state).program) {
+                        Ok(text) if !text.is_empty() => (*state).paste(&text),
+                        Ok(_) => {}
+                        Err(error) => {
+                            (*state).error =
+                                Some(format!("Could not paste dropped paths.\n\n{error}"))
+                        }
+                    }
+                }
+                DragFinish(drop);
                 0
             }
             WM_CHAR | WM_SYSCHAR if !state.is_null() => {

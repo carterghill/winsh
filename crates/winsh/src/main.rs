@@ -31,8 +31,9 @@ Options:
   -V, --version Show the version
 
 Supports variables, expansions, lists, if/for/while/until, functions,
-redirections, pipelines, and native executables. Use & to start a background job
-and jobs, fg, bg, stop, kill, or wait to manage it. See docs/shell.md for details.";
+redirections, pipelines, and native executables. Use & before a command to call it
+or append & to start a background job. Manage jobs with jobs, fg, bg, stop, kill,
+or wait. See docs/shell.md for details.";
 
 enum Mode {
     Input,

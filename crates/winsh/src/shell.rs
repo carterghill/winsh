@@ -448,18 +448,21 @@ impl Shell {
         self.substitution_status = None;
         let expanded = crate::aliases::expand(&self.aliases, simple);
         let simple = expanded.as_ref().unwrap_or(simple);
-        let mut assignments = Vec::new();
-        let mut start = 0;
-        for word in &simple.words {
-            let Some(assignment) = assignment(word) else {
-                break;
-            };
-            assignments.push(assignment);
-            start += 1;
-        }
+        let assignments: Vec<_> = simple
+            .words
+            .iter()
+            .take(simple.call_target.unwrap_or(simple.words.len()))
+            .map_while(assignment)
+            .collect();
         let prepared = (|| {
             let mut arguments = Vec::new();
-            for word in &simple.words[start..] {
+            let mut words = simple.words[assignments.len()..].iter();
+            if simple.call_target.is_some()
+                && let Some(target) = words.next()
+            {
+                arguments.push(expand::scalar(target, self, io)?);
+            }
+            for word in words {
                 if arguments
                     .first()
                     .is_some_and(|name: &OsString| name == "export" || name == "local")
@@ -891,6 +894,11 @@ impl Shell {
         }
     }
     pub(crate) fn var(&self, name: &str) -> Option<&OsStr> {
+        if let Some((prefix, key)) = name.split_once(':')
+            && prefix.eq_ignore_ascii_case("env")
+        {
+            return self.env(key);
+        }
         let name = self.parameter_name(name);
         self.variables
             .get(name)

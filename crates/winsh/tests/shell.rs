@@ -810,6 +810,99 @@ fn child_receives_exact_arguments_including_empty_unicode_and_metacharacters() {
 }
 
 #[test]
+fn call_operator_runs_a_quoted_environment_path_and_forwards_arguments() {
+    let mut f = Fixture::new();
+    let profile = f.root.0.join("user & profile");
+    let scripts = profile.join("open-webui/Scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::copy(helper(), scripts.join("open-webui.exe")).unwrap();
+    f.shell = Shell::with_environment(
+        f.root.0.clone(),
+        [(OsString::from("USERPROFILE"), profile.into_os_string())],
+    )
+    .unwrap();
+    let command = if cfg!(windows) {
+        r#"& "$env:UserProfile\open-webui\Scripts\open-webui.exe""#
+    } else {
+        r#"& "$env:USERPROFILE/open-webui/Scripts/open-webui.exe""#
+    };
+    assert_eq!(
+        f.run(&format!(r#"{command} args serve "two words" ''"#)),
+        Outcome::Continue(0),
+        "{}",
+        f.err()
+    );
+    assert_eq!(f.out(), "serve\0two words\0\0");
+    assert_eq!(
+        f.run(&format!("{command} status 37")),
+        Outcome::Continue(37)
+    );
+    assert!(f.err().is_empty());
+}
+
+#[test]
+fn call_operator_keeps_the_command_name_as_one_value() {
+    let mut f = Fixture::new();
+    let path = f.root.0.join("tool with spaces.exe");
+    fs::copy(helper(), &path).unwrap();
+    assert_eq!(
+        f.run(&format!("tool={}; & $tool status 23", quote(path))),
+        Outcome::Continue(23)
+    );
+    assert_eq!(
+        f.run("alias run='& $tool'; TEST=value run status 41"),
+        Outcome::Continue(41)
+    );
+    assert_eq!(
+        f.run("unset tool; & $tool echo bad"),
+        Outcome::Continue(127)
+    );
+    assert_eq!(f.run("& name=value echo bad"), Outcome::Continue(127));
+    assert!(f.out().is_empty());
+}
+
+#[test]
+fn leading_calls_work_with_pipes_redirects_and_background_lists() {
+    let mut f = Fixture::new();
+    f.shell
+        .set_job_executable(env!("CARGO_BIN_EXE_winsh").into());
+    assert_eq!(
+        f.run("& echo first | & cat &>out && & echo second &>>out & wait $!; cat out"),
+        Outcome::Continue(0),
+        "{}",
+        f.err()
+    );
+    assert_eq!(f.out(), "first\nsecond\n");
+    assert!(f.err().is_empty());
+}
+
+#[test]
+fn environment_references_use_exported_values_and_respect_quoting() {
+    let mut f = Fixture::new();
+    let result = f.run(
+        r#"
+        unset WINSH_VALUE
+        WINSH_VALUE='a b'
+        printf '<%s>' "$env:WINSH_VALUE"
+        export WINSH_VALUE
+        printf '<%s>' "$Env:WINSH_VALUE/x" $env:WINSH_VALUE '${env:WINSH_VALUE}' "\$env:WINSH_VALUE"
+        env=ordinary
+        printf '<%s>' "$env" "${env:-other}" "${env:WINSH_VALUE}suffix"
+    "#,
+    );
+    assert_eq!(result, Outcome::Continue(0), "{}", f.err());
+    assert_eq!(
+        f.out(),
+        "<><a b/x><a><b><${env:WINSH_VALUE}><$env:WINSH_VALUE><ordinary><ordinary><a bsuffix>"
+    );
+    assert_eq!(
+        f.run("unset WINSH_VALUE; set -u; echo $env:WINSH_VALUE"),
+        Outcome::Exit(1)
+    );
+    assert!(f.err().contains("env:WINSH_VALUE: unbound variable"));
+}
+
+#[test]
 fn child_receives_cwd_environment_and_separate_output_handles() {
     let mut f = Fixture::new();
     let cwd = f.root.0.join("child cwd");

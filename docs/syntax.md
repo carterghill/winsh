@@ -88,9 +88,16 @@ The input loop requests another line; complete file/command-string input reports
 status 2. Missing redirection operands are syntax errors rather than continuation
 requests. NUL bytes are rejected. Excessive compound/expansion nesting is rejected.
 
-A single `&` terminates an asynchronous AND/OR list, including its pipelines.
-The next command can begin on the same line. Quoting or escaping `&` keeps it
-in a word. The operators `&&`, `|&`, `&>`, and `>&` keep their usual meanings.
+At the start of a simple command, `&` sets `SimpleCommand::call_target` to
+the index of the command word. The command span includes the operator.
+The following word expands to a single command name. A bare `&` without a
+target is a syntax error. In `& "$env:USERPROFILE\tool.exe" arg`, the
+environment reference stays in the double-quoted text until expansion.
+
+After a command, `&` terminates an asynchronous AND/OR list, including its
+pipelines. The next command can begin on the same line. Quoting or escaping
+`&` keeps it in a word. The operators `&&`, `|&`, `&>`, `&>>`, and `>&` keep
+their usual meanings.
 
 Here-strings, process substitution, `select`,
 `[[ ... ]]`, `function` spelling, arrays, brace expansion, backticks, ANSI-C

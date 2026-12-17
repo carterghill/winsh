@@ -278,6 +278,41 @@ fn rejects_operators_and_nested_syntax_before_it_can_be_misread_as_arguments() {
 }
 
 #[test]
+fn leading_call_operator_preserves_words_and_command_ranges() {
+    use winsh::syntax::{CommandKind, parse_script};
+
+    let source = r#"  & "$env:USERPROFILE\open-webui\Scripts\open-webui.exe" serve"#;
+    let parsed = command(source);
+    assert_eq!(parsed.span, 2..source.len());
+    assert_eq!(parsed.call_target, Some(0));
+    assert_eq!(parsed.words.len(), 2);
+    assert_eq!(
+        &source[parsed.words[0].span.clone()],
+        r#""$env:USERPROFILE\open-webui\Scripts\open-webui.exe""#
+    );
+    assert_eq!(quote_removed(&parsed.words[1].parts), "serve");
+    let script = parse_script(source).unwrap();
+    assert_eq!(script.lists.len(), 1);
+    assert!(script.lists[0].background.is_none());
+    assert_eq!(
+        script.lists[0].pipelines[0].commands[0].kind,
+        CommandKind::Simple(parsed)
+    );
+
+    for source in [
+        "&",
+        "& # missing command",
+        "& >out",
+        "& | next",
+        "& & cmd",
+        "&& cmd",
+    ] {
+        assert!(parse_simple_command(source).is_err(), "{source}");
+        assert!(parse_script(source).is_err(), "{source}");
+    }
+}
+
+#[test]
 fn parses_pipelines_and_ordered_redirections_without_losing_quote_context() {
     use winsh::syntax::{PipeKind, RedirectionKind as R, parse_pipeline};
     let source = "  <'in file' program first 2>>errors second >out |& next 2>&1 | last # tail";

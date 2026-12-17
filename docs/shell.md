@@ -32,6 +32,22 @@ arguments, the second empty. Programs with custom Windows command-line parsing
 may interpret their argument text differently from programs using the usual
 Windows C runtime rules.
 
+Winsh accepts a PowerShell-style call operator (`&`) before a command name.
+This example launches Open WebUI from your Windows user profile.
+
+~~~sh
+& "$env:USERPROFILE\open-webui\Scripts\open-webui.exe" serve
+~~~
+
+The leading `&` keeps the expanded command name together even if it contains
+spaces. Supply arguments separately using the usual winsh quoting rules.
+The command runs in the foreground unless you append a trailing `&`.
+
+`$env:NAME` and `${env:NAME}` read the session's exported environment.
+Use double quotes for paths that contain backslashes and expand variables.
+Single quotes keep the dollar sign literal. To expand a shell variable named
+`env` followed by a literal colon and text, write `${env}:text`.
+
 Unclosed quotes, trailing operators, and unfinished compound commands request another
 input line using the `> ` prompt. On Windows, Ctrl+C cancels pending input or
 interrupts the foreground job. At the prompt, `exit` leaves the shell and
@@ -302,7 +318,7 @@ current job, `%-` for the previous one, and `%N` for a numbered job. A bare
 number selects a worker PID owned by this shell. `$!` holds the most recent
 background PID. `kill` also accepts `-STOP`, `-CONT`, `-INT`, `-TERM`, and
 `-KILL`. Windows applies these operations to the whole job object. In other
-Windows console hosts, start the command with `&` and use `stop %1` to pause it.
+Windows console hosts, append `&` to the command and use `stop %1` to pause it.
 
 An asynchronous list starts with status 0 and runs with a copy of the launching
 shell's directory, variables, functions, and positional arguments. Its changes
@@ -310,7 +326,7 @@ stay in that job. `wait` and `fg` return the pipeline or list's final status.
 A stop returns 148. The shell reports completion before the next prompt and
 retains recent exit statuses until collected. Exiting winsh cleans up its jobs.
 
-On Windows, a job started with `&` at the prompt gets a private input pipe.
+On Windows, a background job launched at the prompt gets a private input pipe.
 The bundled `cat` and `grep` commands also use this pipe when launched directly
 to read keyboard input. The shell forwards lines to the pipe while the job is
 in the foreground. Ctrl+D on an empty line closes it. In scripts, background

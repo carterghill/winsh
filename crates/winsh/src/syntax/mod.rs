@@ -119,6 +119,9 @@ pub enum PipeKind {
 /// A command's words before expansion or command lookup.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SimpleCommand {
+    /// Word invoked with '&'. Initially index zero, it can follow assignment
+    /// prefixes when an alias supplies the call operator.
+    pub call_target: Option<usize>,
     pub words: Vec<Word>,
     /// Kept in source order, independently of intervening command words.
     pub redirections: Vec<Redirection>,
@@ -208,6 +211,7 @@ pub enum ParseErrorKind {
     UnsupportedSyntax(&'static str),
     MultipleCommands,
     MissingCommand,
+    MissingCallTarget,
     MissingRedirectionTarget,
     UnclosedHereDocument(String),
     NullByte,
@@ -240,6 +244,7 @@ impl fmt::Display for ParseError {
             }
             ParseErrorKind::MultipleCommands => write!(f, "expected only one foreground pipeline"),
             ParseErrorKind::MissingCommand => write!(f, "expected a command after pipe"),
+            ParseErrorKind::MissingCallTarget => write!(f, "expected a command after '&'"),
             ParseErrorKind::MissingRedirectionTarget => write!(f, "expected a redirection target"),
             ParseErrorKind::UnclosedHereDocument(ref delimiter) => {
                 write!(f, "expected here-document delimiter {delimiter:?}")

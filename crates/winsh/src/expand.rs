@@ -337,6 +337,25 @@ fn positional(quoted: bool, shell: &Shell, builder: &mut Builder) {
         builder.expanded(&shell.parameter(name), quoted, shell);
     }
 }
+
+// Keep the colon in $env:NAME only when another identifier follows it.
+// In particular, the colon in ${env:-default} still starts an operator.
+fn variable_name_len(text: &str) -> usize {
+    let identifier = |s: &str| {
+        s.bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .count()
+    };
+    let len = identifier(text);
+    if text[..len].eq_ignore_ascii_case("env")
+        && let Some(name) = text[len..].strip_prefix(':')
+        && name.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
+    {
+        return len + 1 + identifier(name);
+    }
+    len
+}
+
 fn text_part(
     text: &str,
     quoted: bool,
@@ -356,9 +375,7 @@ fn text_part(
         pos = start + 1;
         let rest = &text[pos..];
         let length = if rest.starts_with(|ch: char| ch == '_' || ch.is_ascii_alphabetic()) {
-            rest.bytes()
-                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                .count()
+            variable_name_len(rest)
         } else if rest.starts_with(|ch: char| ch.is_ascii_digit() || "@*#?$!-".contains(ch)) {
             1
         } else {
@@ -418,10 +435,7 @@ fn parameter(
     } else if expression.starts_with(|c: char| "@*#?$!-".contains(c)) {
         1
     } else {
-        expression
-            .bytes()
-            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-            .count()
+        variable_name_len(expression)
     };
     let name = &expression[..len];
     if name.is_empty() {

@@ -13,6 +13,7 @@ use crate::{
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Alias {
     source: String,
+    call_operator: bool,
     words: Vec<Word>,
 }
 
@@ -51,6 +52,7 @@ pub(crate) fn define(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> 
                         name.into(),
                         Alias {
                             source: source.into(),
+                            call_operator: command.call_target.is_some(),
                             words: command.words,
                         },
                     );
@@ -112,12 +114,13 @@ pub(crate) fn expand(
     let mut seen = BTreeSet::new();
     let mut start = 0;
     loop {
-        let words = &expanded.as_ref().unwrap_or(simple).words;
-        start += words[start..]
-            .iter()
-            .take_while(|w| assignment(w).is_some())
-            .count();
-        let Some(word) = words.get(start) else { break };
+        let command = expanded.as_ref().unwrap_or(simple);
+        if command.call_target.is_none() {
+            start += command.words[start..].iter().map_while(assignment).count();
+        }
+        let Some(word) = command.words.get(start) else {
+            break;
+        };
         let [part] = word.parts.as_slice() else { break };
         let WordPartKind::Text(name) = &part.kind else {
             break;
@@ -128,8 +131,11 @@ pub(crate) fn expand(
         if !seen.insert(key) {
             break;
         }
-        expanded
-            .get_or_insert_with(|| simple.clone())
+        let command = expanded.get_or_insert_with(|| simple.clone());
+        if alias.call_operator {
+            command.call_target = Some(start);
+        }
+        command
             .words
             .splice(start..=start, alias.words.iter().cloned());
     }

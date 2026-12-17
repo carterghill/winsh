@@ -123,7 +123,19 @@ impl<'a> Parser<'a> {
     ) -> Result<SimpleCommand, ParseError> {
         let mut words = Vec::new();
         let mut redirections = Vec::new();
-        if let Some(word) = first {
+        // Only a standalone '&' in command position is a call operator.
+        // The list parser handles '&' after a command.
+        let call_operator = first.is_none()
+            && self.peek() == Some('&')
+            && !matches!(self.following(), Some('>' | '&'));
+        if call_operator {
+            self.pos += 1;
+            self.skip_spaces();
+            if !self.at_word_start() {
+                return Err(self.error(ParseErrorKind::MissingCallTarget, start, 1));
+            }
+            words.push(self.word()?);
+        } else if let Some(word) = first {
             self.command_word(word, &mut words, &mut redirections)?;
         }
         let mut end = self.pos;
@@ -162,6 +174,7 @@ impl<'a> Parser<'a> {
             ));
         }
         Ok(SimpleCommand {
+            call_target: call_operator.then_some(0),
             words,
             redirections,
             span: start..end,
@@ -212,10 +225,7 @@ impl<'a> Parser<'a> {
                 self.pos + 1 - start,
             ));
         }
-        if matches!(
-            self.peek(),
-            None | Some('\n' | '#' | '|' | '<' | '>' | '&' | ';' | '(' | ')')
-        ) {
+        if !self.at_word_start() {
             return Err(self.error(
                 ParseErrorKind::MissingRedirectionTarget,
                 start,
@@ -309,6 +319,13 @@ impl<'a> Parser<'a> {
 
     fn following(&self) -> Option<char> {
         Parser::new(self.source, self.pos + 1, self.nesting).peek()
+    }
+
+    fn at_word_start(&mut self) -> bool {
+        !matches!(
+            self.peek(),
+            None | Some(' ' | '\t' | '\n' | '#' | '|' | '<' | '>' | '&' | ';' | '(' | ')')
+        )
     }
 
     fn word(&mut self) -> Result<Word, ParseError> {

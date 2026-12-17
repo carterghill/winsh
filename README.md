@@ -59,10 +59,10 @@ pkg install python3
 python3 --version
 ~~~
 
-Install other tools by name, for example `pkg install lazygit` or
-`pkg install fzf`. If WinGet lists several matches, use the ID from the
-desired row, for example `pkg install Git.Git`. Windows prompts for
-administrator access when an installer needs it.
+Install other tools by name, for example `pkg install blender`. If several
+packages match, use ↑ and ↓ to highlight one, then press Enter to install
+or Esc to cancel. You can also specify a package ID such as `pkg install Git.Git`.
+Windows prompts for administrator access when an installer needs it.
 [Installing Windows packages](docs/shell.md#installing-windows-packages)
 
 In winsh on Windows, run `ip` to see your local and public IP addresses.

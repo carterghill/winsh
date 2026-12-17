@@ -69,18 +69,24 @@ if `pymanager.exe` is missing from PATH. It then runs `pymanager.exe install 3`
 to install the interpreter. Check the result with `python3 --version`.
 [Python on Windows](https://docs.python.org/3/using/windows.html#installing-runtimes)
 
-For other packages, pass the name, moniker, or package ID. Winsh passes it
-to WinGet as a single query. Quote names containing spaces. If WinGet lists
-several matches, rerun the command with the ID from the desired row.
+For other packages, pass the name, moniker, or package ID. Quote names
+containing spaces.
 
 ~~~sh
 pkg install lazygit
-pkg install fzf
+pkg install blender
 pkg install Git.Git
 ~~~
 
-`pkg install` takes one package at a time. WinGet handles package selection
-from your configured sources, license prompts, and any required elevation.
+When input and output are connected to the console, winsh checks for multiple
+matches with `winget show`. If several packages match, use ↑ and ↓ to highlight
+a row. Press Enter to install that exact package ID from the displayed source.
+Esc or Ctrl+C cancels the selection with status 130. A single match proceeds
+without a selection prompt.
+
+With redirected input or output, winsh passes the query straight to WinGet.
+If WinGet reports several matches in a script, use a more specific package ID.
+WinGet handles license prompts and any required elevation.
 An interactive winsh session picks up directories from the Windows user and
 system PATH at startup. After a foreground `pkg install`, winsh appends newly
 registered directories to the session PATH so you can run the tool immediately.

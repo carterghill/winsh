@@ -17,6 +17,22 @@ fn main() {
                 Err(_) => process::exit(28),
             }
         }
+        "show" => {
+            let options: Vec<_> = args.collect();
+            assert_eq!(options[0], "--query");
+            assert_eq!(options[2..], ["--versions", "--disable-interactivity"]);
+            if options[1] == "blender" {
+                println!("Multiple packages found matching input criteria. Please refine the input.");
+                println!("Name    Id                                Source");
+                println!("-------------------------------------------------");
+                println!("blender BlenderFoundation.Blender         winget");
+                println!("blender BlenderFoundation.Blender.LTS.4.2 winget");
+                println!("blender BlenderFoundation.Blender.LTS.4.5 winget");
+                println!("Blender 9PP3C07GTVRH                      msstore");
+                println!("Specify a package with --id <ID> --exact --source <SOURCE>.");
+                process::exit(0x8A15_0016u32 as i32);
+            }
+        }
         "install" => {
             // Stand in for WinGet and the Python install manager on an isolated PATH.
             let exe = env::current_exe().unwrap();

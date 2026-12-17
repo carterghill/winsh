@@ -222,6 +222,61 @@ fn failed_process_start_returns_an_error_without_hanging() {
 
 #[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_pkg_chooses_an_exact_package_or_cancels_without_installing() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../winsh/tests/support/child.rs");
+    let build = Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+        .arg("--edition=2024")
+        .arg(fixture)
+        .arg("-o")
+        .arg(tmp.path().join("winget.exe"))
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let h = Harness::shell(Path::new(""));
+    // Only the fixture is on PATH. No package manager or network is needed.
+    let path = tmp.path().display().to_string().replace('\'', "'\\''");
+    h.enter(&format!("export PATH='{path}'; pkg install blender"));
+    h.wait_for("Select a package  1/4");
+    h.session.write(b"\x1b[B".to_vec()).unwrap();
+    h.wait_for("> BlenderFoundation.Blender.LTS.4.2");
+    h.session.write(b"\x1b[A".to_vec()).unwrap();
+    h.wait_for("Select a package  1/4");
+    h.session.write(b"\x1b".to_vec()).unwrap();
+    h.wait_for("Install cancelled.");
+    wait_for_prompt(&h);
+    assert!(!h.contents().contains("winget install"));
+    h.enter("echo cancelled-$?");
+    h.wait_for("cancelled-130");
+
+    h.enter("pkg install blender");
+    h.wait_for("Select a package  1/4");
+    h.session.write(vec![3]).unwrap();
+    wait_for_prompt(&h);
+    assert!(!h.contents().contains("winget install"));
+
+    h.enter("WINSH_TEST_INSTALL_STATUS=17 pkg install blender");
+    h.wait_for("Select a package  1/4");
+    h.session.write(b"\x1b[A\r".to_vec()).unwrap();
+    h.wait_for("winget install\n[--id]\n[9PP3C07GTVRH]\n[--exact]\n[--source]\n[msstore]");
+    wait_for_prompt(&h);
+    h.enter("echo result-$?");
+    h.wait_for("result-17");
+    h.enter("pkg install 'one & two'");
+    h.wait_for("winget install\n[--query]\n[one & two]");
+    h.enter("pkg install blender | cat");
+    h.wait_for("winget install\n[--query]\n[blender]");
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_interactive_ls_uses_profile_icons_colors_and_a_column_major_grid() {
     let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let config = tmp.path().join("winsh");

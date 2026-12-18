@@ -544,15 +544,11 @@ impl State {
             }
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let lines = i32::from(self.size.0).saturating_sub(1);
-                self.current()
-                    .terminal
-                    .lock()
-                    .unwrap()
-                    .scroll(if action == Action::ScrollPageUp {
-                        lines
-                    } else {
-                        -lines
-                    });
+                self.scroll_page(if action == Action::ScrollPageUp {
+                    lines
+                } else {
+                    -lines
+                });
             }
         }
         true

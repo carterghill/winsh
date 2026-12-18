@@ -88,9 +88,9 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | Ctrl+Shift+V or Shift+Insert | Paste Unicode clipboard text; bracketed paste when requested by the application. |
 | Drop files or folders from File Explorer | Insert their full paths at the cursor in the active tab. Each path is quoted and multiple paths are separated by spaces. Press Enter when the command is ready. |
 | Left click | Position the cursor in the current input line. Programs that request mouse input receive the click and choose where to place the cursor. |
-| Left drag | Highlight text. Hold the pointer above or below the text area to keep scrolling and extend the selection. Dragging leaves the editing cursor in place. |
+| Left drag | Highlight text without moving the editing cursor. While holding the button, use the wheel or Shift+PageUp/PageDown to select from the original click to the text now under the pointer. Hold the pointer above or below the text area to scroll automatically. |
 | Ctrl+Shift+C | Copy the highlighted text. With no selection, copy the visible screen. |
-| Mouse wheel | Scroll inside programs that request mouse input, including full-screen Codex. At the shell prompt or while browsing terminal history, scroll three lines per notch. |
+| Mouse wheel | Scroll three lines per notch at the prompt, in terminal history, or while dragging a selection. Otherwise, programs that request mouse input, including full-screen Codex, receive the wheel events. |
 | Shift+PageUp/PageDown | Browse up to 5,000 lines of terminal scrollback. Typing returns to the live screen. |
 | Resize window | Resize the grid and hosted console in every tab. |
 | `exit` | End the current shell and close its tab. |

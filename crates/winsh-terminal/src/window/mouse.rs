@@ -8,6 +8,7 @@ use windows_sys::Win32::UI::{
 
 type Position = (u16, u16);
 const SCROLL_INTERVAL: Duration = Duration::from_millis(50);
+const LINES_PER_NOTCH: i32 = 3;
 
 #[derive(Clone, Copy)]
 enum Button {
@@ -65,7 +66,7 @@ impl State {
         *remainder += i32::from(delta);
         let ticks = *remainder / WHEEL_DELTA as i32;
         *remainder %= WHEEL_DELTA as i32;
-        if ticks == 0 {
+        if ticks == 0 || self.track_gesture(pt, ticks * LINES_PER_NOTCH, false) {
             return;
         }
 
@@ -74,6 +75,15 @@ impl State {
         let bytes = wheel_input(&mut terminal, hit, ticks, modifiers);
         drop(terminal);
         self.send(bytes);
+    }
+
+    pub(super) fn scroll_page(&mut self, lines: i32) {
+        if let Some(gesture) = &self.gesture
+            && self.track_gesture(gesture.pointer, lines, false)
+        {
+            return;
+        }
+        self.current().terminal.lock().unwrap().scroll(lines);
     }
 
     pub(super) fn begin_gesture(&mut self, pt: POINT) -> bool {
@@ -109,20 +119,32 @@ impl State {
     }
 
     pub(super) fn update_gesture(&mut self, pt: POINT, release: bool) {
+        self.track_gesture(pt, 0, release);
+    }
+
+    // A drag owns scrolling until release. Keep the anchor on its original
+    // text and hit-test the pointer on the newly visible glyphs.
+    fn track_gesture(&mut self, pt: POINT, lines: i32, release: bool) -> bool {
         let Some(mut gesture) = self.gesture.take() else {
-            return;
+            return false;
         };
         let mut terminal = self.current().terminal.lock().unwrap();
         if gesture.view != terminal.view_revision() {
-            return;
+            return false;
         }
+        let moved = if lines == 0 {
+            0
+        } else {
+            terminal.scroll_viewport(lines)
+        };
         let hit = self.grid_hit(terminal.screen(), pt);
-        gesture.dragged |= (pt.x - gesture.origin.x).abs() >= gesture.threshold.0
+        gesture.pointer = pt;
+        gesture.dragged |= moved != 0
+            || (pt.x - gesture.origin.x).abs() >= gesture.threshold.0
             || (pt.y - gesture.origin.y).abs() >= gesture.threshold.1;
         if gesture.dragged {
-            gesture.pointer = pt;
             gesture.scroll_lines = hit.scroll_lines;
-            gesture.extend(&mut terminal, hit.boundary, 0);
+            gesture.extend(&mut terminal, hit.boundary, moved);
         }
         if release && !gesture.dragged && hit.inside {
             let bytes = click_input(&terminal, gesture.anchor, gesture.modifiers);
@@ -132,26 +154,18 @@ impl State {
             drop(terminal);
             self.gesture = Some(gesture);
         }
+        true
     }
 
     pub(super) fn tick_drag_scroll(&mut self, now: Instant) {
-        let Some(mut gesture) = self.gesture.take_if(|g| {
+        let Some(gesture) = self.gesture.as_mut().filter(|g| {
             g.scroll_lines != 0 && now.duration_since(g.last_scroll) >= SCROLL_INTERVAL
         }) else {
             return;
         };
         gesture.last_scroll = now;
-        let mut terminal = self.current().terminal.lock().unwrap();
-        if gesture.view != terminal.view_revision() {
-            return;
-        }
-        let moved = terminal.scroll_viewport(gesture.scroll_lines);
-        if moved != 0 {
-            let hit = self.grid_hit(terminal.screen(), gesture.pointer);
-            gesture.extend(&mut terminal, hit.boundary, moved);
-        }
-        drop(terminal);
-        self.gesture = Some(gesture);
+        let (pt, lines) = (gesture.pointer, gesture.scroll_lines);
+        self.track_gesture(pt, lines, false);
     }
 }
 
@@ -177,7 +191,7 @@ fn hit_test(screen: &Screen, x: i32, y: i32, width: i32, height: i32) -> Hit {
 fn wheel_input(terminal: &mut Terminal, hit: Hit, ticks: i32, modifiers: Modifiers) -> Vec<u8> {
     let screen = terminal.screen();
     if screen.scrollback() != 0 || screen.mouse_protocol_mode() == MouseProtocolMode::None {
-        terminal.scroll(ticks * 3);
+        terminal.scroll(ticks * LINES_PER_NOTCH);
         return Vec::new();
     }
     if !hit.inside {
@@ -438,16 +452,99 @@ mod tests {
         find_text(state, "abYcdefX");
     }
 
-    #[test]
-    fn holding_a_drag_outside_scrolls_and_extends_from_the_original_anchor() {
+    fn drag_state(grid: Terminal) -> State {
         let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
         let mut state = State::new(&program, &["/d".into(), "/q".into()], 96, None).unwrap();
         // Isolate the grid from the child so its startup output cannot move the test rows.
+        state.size = grid.screen().size();
+        state.current_mut().terminal = std::sync::Arc::new(std::sync::Mutex::new(grid));
+        state
+    }
+
+    #[test]
+    fn wheel_drag_tracks_the_text_under_the_pointer_across_scrollback() {
+        let mut grid = Terminal::new(3, 5);
+        grid.process("a0\r\n界1\r\nc2\r\nd3\r\ne4\r\nf5\r\ng6\r\nh7\r\ni8".as_bytes());
+        grid.scroll(2);
+        let mut state = drag_state(grid);
+        let terminal = state.current().terminal.clone();
+        let top = state.layout.height + px(state.dpi, PADDING);
+        let x = px(state.dpi, PADDING) + state.fonts.width;
+        let point = |row| POINT {
+            x,
+            y: top + row * state.fonts.height + 1,
+        };
+        let (upper, middle, lower) = (point(0), point(1), point(2));
+        let wheel = WHEEL_DELTA as i16;
+        assert!(state.begin_gesture(middle)); // between f and 5
+        state.update_gesture(upper, false);
+        assert_eq!(terminal.lock().unwrap().copy_contents(), "4\nf");
+
+        // The pointer stays put, but it now falls on the second cell of 界.
+        state.mouse_wheel(upper, wheel, Modifiers::default());
+        {
+            let grid = terminal.lock().unwrap();
+            assert_eq!(grid.copy_contents(), "1\nc2\nd3\ne4\nf");
+            assert_eq!(grid.selected_columns(0), Some(2..5));
+            assert_eq!(grid.selected_columns(2), Some(0..5));
+        }
+        // The last notch moves just one row. Reverse through the anchor and
+        // use the wheel event's new pointer position without a mouse move.
+        state.mouse_wheel(upper, wheel, Modifiers::default());
+        assert_eq!(
+            terminal.lock().unwrap().copy_contents(),
+            "0\n界1\nc2\nd3\ne4\nf"
+        );
+        state.mouse_wheel(lower, -2 * wheel, Modifiers::default());
+        assert_eq!(terminal.lock().unwrap().copy_contents(), "5\ng6\nh7\ni");
+        state.update_gesture(middle, false);
+        state.update_gesture(middle, true);
+        assert_eq!(terminal.lock().unwrap().copy_contents(), "5\ng6\nh");
+        assert!(state.gesture.is_none());
+        state.mouse_wheel(middle, wheel, Modifiers::default());
+        assert!(!terminal.lock().unwrap().has_selection());
+    }
+
+    #[test]
+    fn scrolling_with_the_button_held_selects_even_without_pointer_motion() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_NEXT, VK_PRIOR};
+
+        let mut grid = Terminal::new(3, 5);
+        grid.process(b"a0\r\nb1\r\nc2\r\nd3\r\ne4\r\nf5\r\ng6\r\nh7\r\ni8");
+        let mut state = drag_state(grid);
+        let terminal = state.current().terminal.clone();
+        let pointer = POINT {
+            x: px(state.dpi, PADDING) + state.fonts.width,
+            y: state.layout.height + px(state.dpi, PADDING) + state.fonts.height + 1,
+        };
+        let half = WHEEL_DELTA as i16 / 2;
+        assert!(state.begin_gesture(pointer));
+        state.mouse_wheel(pointer, half, Modifiers::default());
+        assert!(!terminal.lock().unwrap().has_selection());
+        state.mouse_wheel(pointer, half, Modifiers::default());
+        assert_eq!(terminal.lock().unwrap().copy_contents(), "4\nf5\ng6\nh");
+
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert!(state.shortcut(VK_PRIOR, shift, false, std::ptr::null_mut()));
+        assert_eq!(
+            terminal.lock().unwrap().copy_contents(),
+            "2\nd3\ne4\nf5\ng6\nh"
+        );
+        assert!(state.shortcut(VK_NEXT, shift, false, std::ptr::null_mut()));
+        state.update_gesture(pointer, true);
+        assert_eq!(terminal.lock().unwrap().copy_contents(), "4\nf5\ng6\nh");
+    }
+
+    #[test]
+    fn holding_a_drag_outside_scrolls_and_extends_from_the_original_anchor() {
         let mut grid = Terminal::new(3, 4);
         grid.process(b"a0\r\nb1\r\nc2\r\nd34567\r\nf5\r\ng6\r\nh7\r\ni8");
         grid.scroll(3);
-        let terminal = std::sync::Arc::new(std::sync::Mutex::new(grid));
-        state.current_mut().terminal = terminal.clone();
+        let mut state = drag_state(grid);
+        let terminal = state.current().terminal.clone();
         let top = state.layout.height + px(state.dpi, PADDING);
         let x = px(state.dpi, PADDING) + state.fonts.width;
         let anchor = POINT {

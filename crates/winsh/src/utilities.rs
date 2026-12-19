@@ -228,7 +228,7 @@ fn open_input(
     let file = if name == "-" {
         io.input_file()?
     } else {
-        File::open(platform::absolute(shell.cwd(), Path::new(name))?)?
+        File::open(platform::stream_path(shell.cwd(), Path::new(name))?)?
     };
     if let Some(output) = output
         && file.metadata().is_ok_and(|m| m.is_file())

@@ -217,7 +217,7 @@ pub(crate) fn source_file(shell: &Shell, name: &OsStr) -> io::Result<fs::File> {
             Err(e) => return Err(e),
         }
     }
-    fs::File::open(platform::absolute(shell.cwd(), path)?)
+    fs::File::open(platform::stream_path(shell.cwd(), path)?)
 }
 
 fn candidate(path: &Path) -> io::Result<PathBuf> {

@@ -14,6 +14,67 @@ fn run(source: &str) -> Output {
 fn cases() -> Vec<(&'static str, &'static str, i32)> {
     vec![
         (
+            r#"set -u; save=$IFS; echo "${#save}"; IFS=; set -- a '' 'b c'
+printf '<%s>' $* "$*" ${*^^}
+v='a b'; IFS=$save; set -- $v; echo "$#"; unset IFS; set -- $v; echo "$#""#,
+            "3\n<a><b c><ab c><A><B C>2\n2\n",
+            0,
+        ),
+        (
+            r#"export IFS=,; v='a,b'; { set -- $v; echo "$#"; } & wait"#,
+            "2\n",
+            0,
+        ),
+        (
+            r#"null=/dev/null; command -v printf >"$null" 2>&1 && echo present
+echo hidden >>/dev/null; echo hidden &>/dev/null; cat /dev/null
+read line </dev/null || echo eof; echo "empty:$(</dev/null)"
+[ -e /dev/null ] && [ -r /dev/null ] && [ -w /dev/null ] && [ ! -f /dev/null ] && [ ! -s /dev/null ] && echo device"#,
+            "present\neof\nempty:\ndevice\n",
+            0,
+        ),
+        (
+            r#"test -r . && [ -x . ] && [ ! -L . ] && echo dir
+for op in -r -w -x -L -h; do [ "$op" '' ] || echo "$op"; done
+[ ! -t 0 ] </dev/null && [ ! -t 1 ] >/dev/null && [ ! -t 2 ] 2>&- && echo redirected
+echo input | { [ ! -t 0 ] && cat; }"#,
+            "dir\n-r\n-w\n-x\n-L\n-h\nredirected\ninput\n",
+            0,
+        ),
+        (
+            r#"IFS=' ,'; v=' , a , ,b,c,  '; set -- $v; printf '<%s>' "$#" "$@"
+x='a '; y=', b'; set -- pre$x${y}post; printf '<%s>' "$#" "$@"
+v='a , b'; printf '<%s>' $v "$v""#,
+            "<5><><a><><b><c><2><prea><bpost><a><b><a , b>",
+            0,
+        ),
+        (
+            r#"while IFS=' ,' read a b; do echo "<$a><$b>"; done <<'END'
+  a , b ,
+a , b , c ,
+a , ,
+a , , ,
+one\ two three\ ,
+a\,b , c\,d
+END"#,
+            "<a><b>\n<a><b , c ,>\n<a><>\n<a><, ,>\n<one two><three >\n<a,b><c,d>\n",
+            0,
+        ),
+        (
+            r#"while IFS=: read -r a b; do echo "<$a><$b>"; done <<'END'
+x:y:
+x:y:z:
+x::y
+x\:y
+END
+IFS= read -r a b <<'END'
+  spaced words
+END
+echo "<$a><$b>""#,
+            "<x><y>\n<x><y:z:>\n<x><:y>\n<x\\><y>\n<  spaced words><>\n",
+            0,
+        ),
+        (
             r#"x=abc; r='\&'; echo "${x/a/$r}|${x/a/"$r"}|${x/a/\&}|${x/a/&&}""#,
             "&bc|\\&bc|&bc|aabc\n",
             0,

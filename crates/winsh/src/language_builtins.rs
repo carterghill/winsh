@@ -1,8 +1,7 @@
 use crate::{Outcome, Shell, ShellIo, shell::Flow};
 use std::{
     ffi::{OsStr, OsString},
-    fs, io,
-    path::Path,
+    io,
 };
 
 pub(crate) const NAMES: &[&str] = &[
@@ -53,7 +52,7 @@ pub(crate) fn dispatch(
             } else {
                 args
             };
-            match test(shell, args) {
+            match test(shell, args, io) {
                 Ok(value) => i32::from(!value),
                 Err(message) => return fail(io, name, message, 2),
             }
@@ -376,26 +375,18 @@ fn escape(ch: char) -> Result<char, String> {
         _ => Err(format!("unsupported escape \\{ch}")),
     }
 }
-fn test(shell: &Shell, args: &[OsString]) -> Result<bool, String> {
+fn test(shell: &Shell, args: &[OsString], io: &ShellIo) -> Result<bool, String> {
     let text = |n: usize| args[n].to_string_lossy();
     match args.len() {
         0 => Ok(false),
         1 => Ok(!args[0].is_empty()),
         2 => match text(0).as_ref() {
-            "!" => Ok(!test(shell, &args[1..])?),
+            "!" => Ok(!test(shell, &args[1..], io)?),
             "-n" => Ok(!args[1].is_empty()),
             "-z" => Ok(args[1].is_empty()),
-            "-e" | "-f" | "-d" | "-s" => {
-                if args[1].is_empty() {
-                    return Ok(false);
-                }
-                let path = shell.cwd().join(Path::new(&args[1]));
-                Ok(match text(0).as_ref() {
-                    "-e" => path.exists(),
-                    "-f" => path.is_file(),
-                    "-d" => path.is_dir(),
-                    _ => fs::metadata(path).is_ok_and(|m| m.len() > 0),
-                })
+            "-t" => Ok(io.is_terminal(text(1).trim().parse().map_err(|_| "integer required")?)),
+            op @ ("-e" | "-f" | "-d" | "-s" | "-r" | "-w" | "-x" | "-L" | "-h") => {
+                Ok(crate::platform::file_test(shell.cwd(), op, &args[1]))
             }
             _ => Err("unsupported unary test operator".into()),
         },
@@ -416,10 +407,10 @@ fn test(shell: &Shell, args: &[OsString]) -> Result<bool, String> {
                     _ => a >= b,
                 })
             }
-            _ if args[0] == "!" => Ok(!test(shell, &args[1..])?),
+            _ if args[0] == "!" => Ok(!test(shell, &args[1..], io)?),
             _ => Err("unsupported binary test operator".into()),
         },
-        _ if args[0] == "!" => Ok(!test(shell, &args[1..])?),
+        _ if args[0] == "!" => Ok(!test(shell, &args[1..], io)?),
         _ => Err("use shell && / || to combine tests".into()),
     }
 }
@@ -435,6 +426,7 @@ fn read(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Ou
         return fail(io, "read", "invalid variable name", 2);
     }
     let mut bytes = Vec::new();
+    let mut escaped = Vec::new();
     let mut eof = false;
     loop {
         let Some(byte) = io.read_byte()? else {
@@ -447,6 +439,8 @@ fn read(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Ou
         if byte == b'\\' && !raw {
             if let Some(next) = io.read_byte()? {
                 if next != b'\n' {
+                    escaped.resize(bytes.len(), false);
+                    escaped.push(true);
                     bytes.push(next);
                 }
             } else {
@@ -462,26 +456,8 @@ fn read(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Ou
     if args.is_empty() {
         shell.set_var("REPLY", line.into());
     } else {
-        let ifs = shell
-            .var("IFS")
-            .map(|v| v.to_string_lossy().into_owned())
-            .unwrap_or_else(|| " \t\n".into());
-        let mut rest = line.trim_matches(|c| ifs.contains(c) && matches!(c, ' ' | '\t' | '\n'));
-        for (index, name) in names.iter().enumerate() {
-            let value = if index + 1 == names.len() {
-                let value = rest;
-                rest = "";
-                value
-            } else if let Some((pos, ch)) = rest.char_indices().find(|(_, c)| ifs.contains(*c)) {
-                let value = &rest[..pos];
-                rest = rest[pos + ch.len_utf8()..]
-                    .trim_start_matches(|c| ifs.contains(c) && matches!(c, ' ' | '\t' | '\n'));
-                value
-            } else {
-                let value = rest;
-                rest = "";
-                value
-            };
+        let fields = crate::ifs::Ifs::new(shell, &escaped).read_fields(&line, names.len());
+        for (name, value) in names.iter().zip(fields) {
             shell.set_var(name.to_str().unwrap(), value.into());
         }
     }

@@ -681,6 +681,11 @@ fn logical_and_physical_navigation_resolve_directory_links_in_order() {
     }
     #[cfg(unix)]
     std::os::unix::fs::symlink(actual.join("nested"), &link).unwrap();
+    assert_eq!(
+        f.run("[ -L logical/link ] && test -h logical/link")
+            .status(),
+        0
+    );
     assert_eq!(f.run("cd logical/link/../destination").status(), 0);
     assert_eq!(f.shell.cwd(), logical.join("destination"));
     assert_eq!(f.run("cd ../link").status(), 0);
@@ -1318,6 +1323,46 @@ fn output_redirection_append_clobber_and_redirect_only_commands_restore_streams(
     assert_eq!(fs::read(f.root.0.join("empty")).unwrap(), b"");
     assert_eq!(f.run("pwd"), Outcome::Continue(0));
     assert_eq!(f.out(), expected);
+}
+
+#[test]
+#[cfg(windows)]
+fn windows_access_tests_respect_read_only_files_and_shell_scripts() {
+    let mut f = Fixture::new();
+    let file = f.root.0.join("script.SH");
+    fs::write(&file, b"echo hello").unwrap();
+    let original = file.metadata().unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&file, readonly).unwrap();
+    let result = f.run("[ -r script.SH ] && [ -x script.SH ] && [ ! -w script.SH ]");
+    fs::set_permissions(&file, original).unwrap();
+    assert_eq!(result, Outcome::Continue(0), "{}", f.err());
+}
+
+#[test]
+fn null_device_handles_native_streams_and_file_tests_follow_the_session() {
+    let mut f = Fixture::new();
+    let child = quote(helper());
+    let script = format!(
+        r#"
+        set -e
+        cd -P .
+        {child} both >/dev/null 2>&1
+        {child} copy </dev/null
+        {child} args /dev/null
+        [ -x {child} ]
+        echo data >'plain file'
+        [ -r 'plain file' ] && [ -w 'plain file' ] && [ ! -x 'plain file' ] && echo plain
+        [ -w . ] && [ ! -r missing ] && [ ! -w missing ] && [ ! -x missing ] && echo access
+        exec >/dev/null
+        echo hidden
+    "#
+    );
+    assert_eq!(f.run(&script), Outcome::Continue(0), "{}", f.err());
+    assert_eq!(f.out(), "/dev/null\0plain\naccess\n");
+    assert_eq!(f.err(), "");
+    assert_eq!(fs::read(f.root.0.join("plain file")).unwrap(), b"data\n");
 }
 
 #[test]

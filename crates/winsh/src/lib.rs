@@ -10,6 +10,7 @@ mod controls;
 mod exec;
 mod expand;
 mod glob;
+mod ifs;
 mod jobs;
 mod language_builtins;
 mod pipeline;

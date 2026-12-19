@@ -123,6 +123,15 @@ impl ShellIo {
     pub(crate) fn inherits_console_input(&self) -> bool {
         self.input_inherited() && io::stdin().is_terminal()
     }
+    pub(crate) fn is_terminal(&self, descriptor: i64) -> bool {
+        match self.streams.get(descriptor as usize) {
+            Some(Stream::Inherited(0)) => io::stdin().is_terminal(),
+            Some(Stream::Inherited(1)) => io::stdout().is_terminal(),
+            Some(Stream::Inherited(2)) => io::stderr().is_terminal(),
+            Some(Stream::File(file)) => file.is_terminal(),
+            _ => false,
+        }
+    }
     pub(crate) fn input_inherited(&self) -> bool {
         matches!(self.streams[0], Stream::Inherited(0))
     }

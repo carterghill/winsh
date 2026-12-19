@@ -137,7 +137,7 @@ no shell framework, async runtime, or GUI toolkit dependency.
 
 ## Implementation order
 
-**Phase 10 is implemented. Phase 11 is next.** Phases 1–10
+**Phase 11 is implemented. Phase 12 is next.** Phases 1–11
 all have working implementations. Phase 5 covers a scripting subset, with
 remaining work tracked below. The [shell limits](shell.md#current-limits)
 and [terminal limits](terminal.md#current-limits) describe current behavior.
@@ -182,16 +182,19 @@ and [terminal limits](terminal.md#current-limits) describe current behavior.
     replace patterns, slice strings and positional arguments, change case and
     expand variables indirectly. Nested substitutions keep their own quoting.
     See [parameter transformations](shell.md#parameter-transformations).
+11. **Null device, file tests and field splitting implemented.** Shell redirections
+    accept `/dev/null` on Windows. File tests cover access, links and terminals.
+    Expansions and `read` share IFS separator rules, including mixed delimiters.
+    See [file tests and field splitting](shell.md#file-tests-and-field-splitting).
 
 ### Bash and sh compatibility roadmap
 
-The nine phases below are planned. Start each phase with regression tests for
+The eight phases below are planned. Start each phase with regression tests for
 the affected scripts. Compare output, error behavior, exit status and filesystem
 effects against Bash, and use dash as a second reference for portable scripts.
 
 | Phase | Deliverable | First scripts to check |
 | --- | --- | --- |
-| 11 | Map `/dev/null` to Windows `NUL`. Extend `test` and `[` with `-r`, `-w`, `-x`, `-L` and `-t`. Fix mixed IFS delimiters and escaped and trailing separators in `read`. | Verify `command -v printf >/dev/null 2>&1` succeeds and `IFS=' ,'` splits `a , b` into two fields. |
 | 12 | Arithmetic assignment, increments, decrements, exponentiation, ternary and comma expressions, recursive variable evaluation, `(( ))` and C-style loops. | Check counter updates, short-circuiting and the exit status of zero-valued expressions under `set -e`. |
 | 13 | Bash `[[ ]]` with logical operators, pattern comparisons, regex matching and quoted operands. | Compare a literal asterisk with an unquoted wildcard and test paths containing spaces. |
 | 14 | Indexed and associative arrays, array expansion, `declare`, `typeset`, `readonly`, `mapfile` and `readarray`. | Forward an array of arguments with empty entries and spaces intact. |

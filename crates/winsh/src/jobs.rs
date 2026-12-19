@@ -347,9 +347,9 @@ impl Shell {
             Input::Terminal => streams.with_stdin(os::terminal_input()?),
             Input::Descriptor(fd) => streams.with_stdin(os::received_input(fd)?),
         };
-        // A worker continues the parent's option scan. Shell::new initialized
-        // fresh values for these names, including any that were exported.
-        for name in ["OPTIND", "OPTERR"] {
+        // A worker continues the parent's option scan and field splitting.
+        // Shell::new reset these names, including any that were exported.
+        for name in ["OPTIND", "OPTERR", "IFS"] {
             if let Some(value) = std::env::var_os(name) {
                 self.set_env(name, value);
             }

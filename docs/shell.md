@@ -611,6 +611,12 @@ selects a descriptor: `2>errors` redirects stderr, while `2 >output` passes `2`
 as an argument and redirects stdout. Redirect-only commands such as `>file`
 create/truncate files and return 0 on success.
 
+On Windows the exact path `/dev/null` opens the `NUL` device for redirections,
+including those on native commands. Reads return EOF and writes discard data.
+For example, `command -v git >/dev/null 2>&1` checks for Git quietly.
+The bundled `cat` and `grep` and the `source` and `.` built-ins also accept
+`/dev/null` as input. Native programs receive their argument strings unchanged.
+
 A here-document starts on the next line and ends at a line containing only
 the delimiter. Quote or escape any part of the delimiter to keep the body
 literal. With an unquoted delimiter, winsh expands parameters, `$(...)`, and
@@ -742,7 +748,7 @@ membership. Extended glob patterns such as `@(one|two)` are outside this subset.
 | `:` / `true` / `false` | Return success, success, or failure. |
 | `echo [-n] [words...]` | Join words with spaces; `-n` suppresses the newline. Use printf for escapes. |
 | `printf format [values...]` | Repeats the format over the supplied values. Supports `%s`, `%b`, `%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%%`, and basic backslash escapes including `\n`, `\t`, and `\\`. Numeric operands accept an optional sign and decimal, leading-zero octal, or `0x` hexadecimal notation. Width/precision and other formats are unsupported. |
-| `test` / `[` | Empty/nonempty strings; `-n`, `-z`, `-e`, `-f`, `-d`, `-s`; string `=`, `==`, `!=`, `<`, `>`; integer `-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`; leading `!`. `[` requires `]`. Combine tests with shell `&&` / `||`. Quote `<` and `>`. |
+| `test` / `[` | Empty/nonempty strings, `-n`, `-z`, `-e`, `-f`, `-d`, `-s`, `-r`, `-w`, `-x`, `-L`, `-h`, `-t`, string comparisons `=`, `==`, `!=`, `<`, `>`, integer comparisons `-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`, and leading `!`. `[` requires `]`. Combine tests with shell `&&` / `||`. Quote `<` and `>`. |
 | `read [-r] [names...]` | Read one UTF-8 LF-terminated line without reading ahead. With no names, set REPLY; otherwise split using IFS, with the final name receiving remaining fields. `-r` preserves backslashes. EOF returns 1, including a final partial line. |
 | `set -- [arguments...]` | Replace positional arguments. |
 | `set -e`, `set -u`, `set -o pipefail` | Enable errexit, nounset, and pipefail. Options can be combined as `set -euo pipefail`. Use `+` to disable an option. |
@@ -768,6 +774,31 @@ dependency. Windows exported names are case-insensitive, while unexported scalar
 names are case-sensitive. Native exit codes retain 32 bits. Filename matches use
 case-sensitive pattern comparisons and Rust string ordering, rather than Bash
 locale collation. These differences can affect cross-platform scripts.
+
+### File tests and field splitting
+
+`-r` and `-w` test read and write access without modifying the file. On Windows
+these checks open an existing handle, so sharing restrictions can affect results.
+`-x` tests directory traversal, read access for `.sh` scripts, or execute access
+for `.exe`, `.com`, `.cmd` and `.bat` files. `-L` and `-h` recognize symbolic
+links and Windows junctions. `[ -t 1 ]` tests whether the command's stdout is a
+terminal after redirections. Descriptors 0, 1 and 2 are supported.
+
+A new shell initializes `IFS` to space, tab and newline. `unset IFS` restores
+default splitting and `IFS=` disables splitting. In a mixed IFS, surrounding
+IFS whitespace belongs to the adjacent non-whitespace separator. Consecutive
+non-whitespace separators can produce empty fields.
+
+~~~sh
+IFS=' ,'
+values='a , b,,c'
+set -- $values
+printf '<%s>' "$@"    # <a><b><><c>
+~~~
+
+Unless `-r` is used, `read` treats a backslash-escaped separator as data.
+With `IFS=: read a b`, input `x:y:` assigns `y` to `b`. Input `x:y:z:`
+assigns `y:z:` because multiple remaining fields share the final variable.
 
 ### Parameter transformations
 
@@ -842,16 +873,14 @@ This is not a full Bash implementation. Arrays, associative arrays,
 increment/decrement, exponentiation, ternary/comma operators, recursive variable
 expressions in arithmetic, brace expansion, ANSI-C quoting, and backticks
 remain pending. The `function name` spelling is unsupported; use `name() { ...; }`.
-Advanced quoting within parameter default words, combined whitespace/nonwhitespace
-IFS edge cases, and escaped IFS characters in non-raw read are not fully Bash-compatible.
+Advanced quoting within parameter default words is not fully Bash-compatible.
 `return` accepts a nonnegative status. Additional shell options, `shopt`,
 readonly variables and POSIX special-built-in error rules
 are not implemented. Unsupported built-in flags/forms report errors.
 
 Here-strings (`<<<`), process substitution, named
-descriptors (`{fd}>file`), and descriptors above 2 remain unsupported. There is no
-special `/dev/null` or `/dev/fd` path translation; use Windows native paths/devices
-such as `NUL` where appropriate.
+descriptors (`{fd}>file`), and descriptors above 2 remain unsupported.
+Windows does not translate `/dev/fd` paths.
 
 Arbitrary shebang dispatch, CDPATH lookup, and `disown`
 remain outside the supported subset.

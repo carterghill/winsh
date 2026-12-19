@@ -63,6 +63,8 @@ struct Field {
 }
 struct Builder {
     fields: Vec<Field>,
+    // A following expansion can supply the non-whitespace part of a separator.
+    whitespace_boundary: bool,
     split: bool,
     // Literal text inside an unquoted parameter operand is subject to IFS.
     parameter_operand: bool,
@@ -79,6 +81,7 @@ impl Builder {
     fn new(split: bool) -> Self {
         Self {
             fields: vec![Field::default()],
+            whitespace_boundary: false,
             split,
             parameter_operand: false,
             document: None,
@@ -95,6 +98,7 @@ impl Builder {
         self.field_literal(value, glob);
     }
     fn field_literal(&mut self, value: &OsStr, glob: bool) {
+        self.whitespace_boundary = false;
         if let Some(pieces) = &mut self.replacement {
             let text = value.to_string_lossy();
             let mut chars = text.chars().peekable();
@@ -134,33 +138,23 @@ impl Builder {
         if let Some(doc) = &mut self.document {
             doc.raw.push(value);
         }
-        let ifs = shell
-            .var("IFS")
-            .map(|v| v.to_string_lossy().into_owned())
-            .unwrap_or_else(|| " \t\n".into());
-        if ifs.is_empty() {
-            if !value.is_empty() {
-                self.field_literal(value, true);
+        let text = value.to_string_lossy();
+        let mut start = 0;
+        for (range, whitespace) in crate::ifs::Ifs::new(shell, &[]).separators(&text) {
+            if start < range.start {
+                self.field_literal(OsStr::new(&text[start..range.start]), true);
             }
-            return;
-        }
-        for part in value.to_string_lossy().split_inclusive(|c| ifs.contains(c)) {
-            let last = part.chars().last().unwrap();
-            let delimiter = ifs.contains(last);
-            let content = if delimiter {
-                &part[..part.len() - last.len_utf8()]
-            } else {
-                part
-            };
-            if !content.is_empty() {
-                self.field_literal(OsStr::new(content), true);
-            }
-            if delimiter && (self.current().keep || !last.is_ascii_whitespace()) {
-                if !last.is_ascii_whitespace() {
-                    self.current().keep = true;
-                }
+            if self.whitespace_boundary {
+                self.whitespace_boundary = whitespace;
+            } else if self.current().keep || !whitespace {
+                self.current().keep = true;
                 self.fields.push(Field::default());
+                self.whitespace_boundary = whitespace;
             }
+            start = range.end;
+        }
+        if start < text.len() {
+            self.field_literal(OsStr::new(&text[start..]), true);
         }
     }
     fn text(&mut self, text: &str, quoted: bool, shell: &Shell) {
@@ -171,6 +165,10 @@ impl Builder {
         }
     }
     fn parameter_value(&mut self, name: &str, value: &OsStr, quoted: bool, shell: &Shell) {
+        if name == "*" && self.split && !quoted && shell.var("IFS") == Some(OsStr::new("")) {
+            positional(false, shell, self);
+            return;
+        }
         self.expanded(
             value,
             quoted && !(name == "*" && self.document.is_some()),
@@ -509,14 +507,12 @@ fn parameter(
     let set = shell.parameter_is_set(name) && (!null || !value.is_empty());
     let use_word = if op == '+' { set } else { !set };
     if !use_word {
-        if name == "@" && op != '+' {
+        if op == '+' {
+            builder.expanded(OsStr::new(""), quoted, shell);
+        } else if name == "@" {
             positional(quoted, shell, builder);
         } else {
-            builder.expanded(
-                if op == '+' { OsStr::new("") } else { &value },
-                quoted,
-                shell,
-            );
+            builder.parameter_value(name, &value, quoted, shell);
         }
         return Ok(());
     }

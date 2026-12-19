@@ -47,6 +47,94 @@ pub(crate) fn require_directory(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Only translate the exact spelling for shell-managed streams. In particular,
+/// never rewrite native argv or pass a device name to a filesystem mutation.
+pub(crate) fn stream_path(cwd: &Path, path: &Path) -> io::Result<PathBuf> {
+    if cfg!(windows) && path.as_os_str() == "/dev/null" {
+        return Ok(PathBuf::from(r"\\.\NUL"));
+    }
+    absolute(cwd, path)
+}
+
+pub(crate) fn file_test(cwd: &Path, op: &str, operand: &OsStr) -> bool {
+    if operand.is_empty() {
+        return false;
+    }
+    if cfg!(windows) && operand == "/dev/null" {
+        return matches!(op, "-e" | "-r" | "-w");
+    }
+    // Preserve join's normalization of "." for verbatim Windows paths after cd -P.
+    let path = cwd.join(operand);
+    if !path.is_absolute() {
+        return false;
+    }
+    match op {
+        "-e" => path.exists(),
+        "-f" => path.is_file(),
+        "-d" => path.is_dir(),
+        "-s" => fs::metadata(path).is_ok_and(|m| m.len() > 0),
+        // read_link also recognizes Windows junctions and dangling links.
+        "-L" | "-h" => fs::read_link(path).is_ok(),
+        _ => accessible(&path, op),
+    }
+}
+
+#[cfg(windows)]
+fn accessible(path: &Path, op: &str) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_EXECUTE, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_DATA, FILE_WRITE_DATA,
+    };
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    let access = match op {
+        "-r" => FILE_READ_DATA,
+        "-w" if meta.is_dir() || !meta.permissions().readonly() => FILE_WRITE_DATA,
+        "-x" if meta.is_dir() => FILE_EXECUTE,
+        "-x" => {
+            let Some(ext) = path.extension() else {
+                return false;
+            };
+            if ext.eq_ignore_ascii_case("sh") {
+                FILE_READ_DATA
+            } else if ["exe", "com", "cmd", "bat"]
+                .iter()
+                .any(|s| ext.eq_ignore_ascii_case(s))
+            {
+                FILE_EXECUTE
+            } else {
+                return false;
+            }
+        }
+        _ => return false,
+    };
+    // OPEN_EXISTING only. On directories these rights correspond to listing,
+    // adding a file and traversing, respectively.
+    fs::OpenOptions::new()
+        .access_mode(access)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .is_ok()
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn accessible(path: &Path, op: &str) -> bool {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mode = match op {
+        "-r" => libc::R_OK,
+        "-w" => libc::W_OK,
+        "-x" => libc::X_OK,
+        _ => return false,
+    };
+    // SAFETY: path is NUL terminated and lives through this non-mutating call.
+    unsafe { libc::access(path.as_ptr(), mode) == 0 }
+}
+
 pub(crate) fn absolute(cwd: &Path, path: &Path) -> io::Result<PathBuf> {
     let joined = cwd.join(path);
     #[cfg(windows)]

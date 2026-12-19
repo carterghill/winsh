@@ -77,7 +77,7 @@ pub(super) fn expand(
             })
             .collect::<Result<Vec<_>, _>>()?
     };
-    if name == "@" && builder.split {
+    if builder.split && (name == "@" || (!quoted && shell.var("IFS") == Some(OsStr::new("")))) {
         for (i, value) in values.iter().enumerate() {
             if i > 0 {
                 builder.fields.push(Field::default());

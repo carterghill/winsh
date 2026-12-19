@@ -111,7 +111,7 @@ fn one(
             ));
         }
     }
-    let path = platform::absolute(shell.cwd(), Path::new(target))?;
+    let path = platform::stream_path(shell.cwd(), Path::new(target))?;
     let mut options = OpenOptions::new();
     match redirect.kind {
         HereDocument | HereDocumentStripTabs => {
@@ -122,6 +122,9 @@ fn one(
         }
         Input => {
             options.read(true);
+        }
+        _ if cfg!(windows) && target == "/dev/null" => {
+            options.read(matches!(redirect.kind, ReadWrite)).write(true);
         }
         ReadWrite => {
             options.read(true).write(true).create(true);

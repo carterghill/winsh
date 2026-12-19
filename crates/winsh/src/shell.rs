@@ -128,6 +128,9 @@ impl Shell {
             last_status: 0,
         };
         shell.set_env("PWD", shell.cwd.clone().into_os_string());
+        // A new shell starts with the standard separators, even if its
+        // parent exported a custom IFS. Scripts can save and restore $IFS.
+        shell.set_var("IFS", crate::ifs::DEFAULT.into());
         shell.set_var("OPTIND", "1".into());
         shell.set_var("OPTERR", "1".into());
         Ok(shell)

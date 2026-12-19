@@ -1,13 +1,39 @@
-use crate::{Outcome, Shell, ShellIo, shell::Flow};
+use crate::{Outcome, Shell, ShellIo, shell::Flow, variables};
 use std::{
     ffi::{OsStr, OsString},
     io,
 };
 
 pub(crate) const NAMES: &[&str] = &[
-    ":", "true", "false", "echo", "printf", "test", "[", "export", "unset", "local", "set",
-    "shift", "return", "break", "continue", ".", "source", "read", "command", "getopts", "trap",
-    "exec", "setopt", "unsetopt",
+    ":",
+    "true",
+    "false",
+    "echo",
+    "printf",
+    "test",
+    "[",
+    "export",
+    "unset",
+    "local",
+    "set",
+    "shift",
+    "return",
+    "break",
+    "continue",
+    ".",
+    "source",
+    "read",
+    "command",
+    "getopts",
+    "trap",
+    "exec",
+    "setopt",
+    "unsetopt",
+    "declare",
+    "typeset",
+    "readonly",
+    "mapfile",
+    "readarray",
 ];
 pub(crate) fn dispatch(
     shell: &mut Shell,
@@ -57,10 +83,8 @@ pub(crate) fn dispatch(
                 Err(message) => return fail(io, name, message, 2),
             }
         }
-        "export" | "local" => {
-            if name == "local" && shell.scopes.is_empty() {
-                return fail(io, name, "only valid inside a function", 1);
-            }
+        "mapfile" | "readarray" => return variables::mapfile(shell, name, args, io),
+        _ if variables::is_declaration(name) => {
             if args.is_empty() && name == "export" {
                 for (key, value) in shell.environment() {
                     io.out(format_args!(
@@ -74,41 +98,7 @@ pub(crate) fn dispatch(
                 }
                 return Ok(Outcome::Continue(0));
             }
-            for arg in args {
-                let Some(text) = arg.to_str() else {
-                    return fail(io, name, "identifier must be UTF-8", 1);
-                };
-                let (key, value) = text
-                    .split_once('=')
-                    .map_or((text, None), |(k, v)| (k, Some(v)));
-                if !crate::syntax::valid_name(key) {
-                    return fail(io, name, "invalid identifier", 1);
-                }
-                let key = shell.parameter_name(key);
-                if name == "local" {
-                    let saved = shell.save_local(key);
-                    if let std::collections::btree_map::Entry::Vacant(entry) =
-                        shell.scopes.last_mut().unwrap().entry(key.into())
-                    {
-                        entry.insert(saved);
-                        if value.is_none() {
-                            let exported =
-                                shell.env(key).is_some() || shell.export_on_assignment(key);
-                            shell.unset(key);
-                            if exported {
-                                shell.export_var(key);
-                            }
-                        }
-                    }
-                }
-                if let Some(value) = value {
-                    shell.set_var(key, value.into());
-                }
-                if name == "export" {
-                    shell.export_var(key);
-                }
-            }
-            0
+            return variables::declare(shell, name, args, &Default::default(), io);
         }
         "unset" => {
             let (functions, args) = if args.first().is_some_and(|s| s == "-f") {
@@ -119,12 +109,27 @@ pub(crate) fn dispatch(
                 (false, args)
             };
             for arg in args {
+                if !functions && let Some((base, key)) = arg.to_str().and_then(variables::reference)
+                {
+                    if let Err(e) = shell.writable(base) {
+                        return fail(io, name, e, 1);
+                    }
+                    let key = match shell.builtin_key(base, key) {
+                        Ok(k) => k,
+                        Err(e) => return fail(io, name, e, 1),
+                    };
+                    shell.remove_element(base, &key);
+                    continue;
+                }
                 let Some(key) = arg.to_str().filter(|k| crate::syntax::valid_name(k)) else {
                     return fail(io, name, "invalid identifier", 1);
                 };
                 if functions {
                     shell.functions.remove(key);
                 } else {
+                    if let Err(e) = shell.writable(key) {
+                        return fail(io, name, e, 1);
+                    }
                     shell.unset(key);
                 }
             }
@@ -364,6 +369,7 @@ fn printf(args: &[OsString], io: &mut ShellIo) -> Result<(), String> {
 }
 fn escape(ch: char) -> Result<char, String> {
     match ch {
+        '0' => Ok('\0'),
         'n' => Ok('\n'),
         'r' => Ok('\r'),
         't' => Ok('\t'),
@@ -415,8 +421,29 @@ fn test(shell: &Shell, args: &[OsString], io: &ShellIo) -> Result<bool, String> 
     }
 }
 fn read(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Outcome> {
-    let raw = args.first().is_some_and(|a| a == "-r");
-    let args = if raw { &args[1..] } else { args };
+    let mut raw = false;
+    let mut array = false;
+    let mut args = args;
+    while let Some(flag) = args.first().and_then(|s| s.to_str()) {
+        match flag {
+            "-r" => raw = true,
+            "-ra" | "-a" => {
+                raw |= flag == "-ra";
+                array = true;
+                args = &args[1..];
+                break;
+            }
+            "--" => {
+                args = &args[1..];
+                break;
+            }
+            _ => break,
+        }
+        args = &args[1..];
+    }
+    if array && args.len() != 1 {
+        return fail(io, "read", "expected an array name", 2);
+    }
     let default = [OsString::from("REPLY")];
     let names = if args.is_empty() { &default[..] } else { args };
     if names
@@ -453,12 +480,40 @@ fn read(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Ou
     }
     let line = String::from_utf8(bytes)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "read input must be UTF-8"))?;
-    if args.is_empty() {
-        shell.set_var("REPLY", line.into());
+    if array {
+        let name = names[0].to_str().unwrap();
+        if let Err(e) = shell
+            .writable(name)
+            .and_then(|_| shell.make_array(name, false, true))
+        {
+            return fail(io, "read", e, 1);
+        }
+        let mut fields = Vec::new();
+        let mut start = 0;
+        for (range, whitespace) in crate::ifs::Ifs::new(shell, &escaped).separators(&line) {
+            if range.start > start || !whitespace {
+                fields.push(&line[start..range.start]);
+            }
+            start = range.end;
+        }
+        if start < line.len() {
+            fields.push(&line[start..]);
+        }
+        for (i, value) in fields.into_iter().enumerate() {
+            if let Err(e) = shell.assign_value(&format!("{name}[{i}]"), value.into(), false) {
+                return fail(io, "read", e, 1);
+            }
+        }
+    } else if args.is_empty() {
+        if let Err(e) = shell.assign_value("REPLY", line.into(), false) {
+            return fail(io, "read", e, 1);
+        }
     } else {
         let fields = crate::ifs::Ifs::new(shell, &escaped).read_fields(&line, names.len());
         for (name, value) in names.iter().zip(fields) {
-            shell.set_var(name.to_str().unwrap(), value.into());
+            if let Err(e) = shell.assign_value(name.to_str().unwrap(), value.into(), false) {
+                return fail(io, "read", e, 1);
+            }
         }
     }
     Ok(Outcome::Continue(i32::from(eof)))

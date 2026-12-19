@@ -18,6 +18,7 @@ fn quote_removed(parts: &[WordPart]) -> String {
             WordPartKind::Parameter(text) => result.push_str(&format!("${{{text}}}")),
             WordPartKind::CommandSubstitution(text) => result.push_str(&format!("$({text})")),
             WordPartKind::Arithmetic(text) => result.push_str(&format!("$(({text}))")),
+            WordPartKind::Array(_) => panic!("unexpected array in quoting fixture"),
         }
     }
     result

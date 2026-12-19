@@ -24,6 +24,7 @@ mod traps;
 #[cfg(windows)]
 mod update;
 mod utilities;
+mod variables;
 
 pub use completion::CompletionContext;
 pub use jobs::{interrupt_foreground, stop_foreground};

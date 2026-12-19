@@ -81,6 +81,45 @@ pub(super) fn expand(
     Ok(())
 }
 
+pub(super) fn array(
+    values: &mut Vec<(Option<i64>, OsString)>,
+    assoc: bool,
+    suffix: &str,
+    part: &WordPart,
+    shell: &mut Shell,
+    io: &mut ShellIo,
+) -> Result<(), ExpansionError> {
+    let transform = Transform::parse(suffix, part, shell, io)?;
+    if let Transform::Slice { offset, length } = transform {
+        if length.is_some_and(|n| n < 0) {
+            return Err(ExpansionError::at(part, "negative array length"));
+        }
+        if assoc {
+            let range = bounds(values.len(), offset, length, part)?;
+            values.truncate(range.end);
+            values.drain(..range.start);
+        } else {
+            let start = if offset < 0 {
+                values.last().and_then(|(n, _)| *n).unwrap_or(-1) + (offset + 1)
+            } else {
+                offset
+            };
+            if start < 0 {
+                values.clear();
+            }
+            values.retain(|(index, _)| index.is_some_and(|n| n >= start));
+            if let Some(n) = length {
+                values.truncate(n as usize);
+            }
+        }
+    } else {
+        for (_, value) in values {
+            *value = transform.apply(&value.to_string_lossy(), part)?.into();
+        }
+    }
+    Ok(())
+}
+
 impl Transform {
     fn parse(
         suffix: &str,

@@ -450,16 +450,6 @@ impl Parser<'_> {
             }
             let start = self.pos;
             let possible_name = self.word()?;
-            if plain(&possible_name).is_some_and(|name| {
-                name.split_once('=')
-                    .is_some_and(|(key, _)| key.contains('['))
-            }) {
-                return Err(self.error(
-                    ParseErrorKind::UnsupportedSyntax("array assignments"),
-                    possible_name.span.start,
-                    possible_name.span.len(),
-                ));
-            }
             self.skip_spaces();
             if plain(&possible_name).is_some_and(valid_name) && self.peek() == Some('(') {
                 self.pos += 1;

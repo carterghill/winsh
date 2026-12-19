@@ -28,6 +28,12 @@ with reserved-word spelling remain ordinary words. The evaluator identifies
 assignment prefixes from unquoted leading `name=` text; the parser retains them
 as words. Compound commands may have trailing redirections and appear in pipelines.
 
+An opening parenthesis immediately after `name=` or `name+=` starts a compound
+array assignment. `WordPartKind::Array` holds the element words with their
+original quotes and spans. Elements can span multiple lines. The evaluator
+resolves subscripts in `name[index]=value` and `[key]=value` according to the
+array type. See [arrays and variable declarations](shell.md#arrays-and-variable-declarations).
+
 `Arithmetic` stores an expression as a `Word` with source spans. `ArithmeticFor`
 stores three such words and a body script. Only top-level semicolons separate
 the clauses in `for ((init; condition; update))`. Parentheses, quoted text and
@@ -115,7 +121,7 @@ pipelines. The next command can begin on the same line. Quoting or escaping
 their usual meanings.
 
 Here-strings, process substitution, `select`,
-`function` spelling, general arrays, brace expansion, backticks, ANSI-C
+`function` spelling, brace expansion, backticks, ANSI-C
 quoting, and descriptors above 2 are outside the current grammar. Unsupported
 features report errors where recognized; this remains a Bash subset.
 

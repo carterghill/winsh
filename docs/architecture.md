@@ -137,7 +137,7 @@ no shell framework, async runtime, or GUI toolkit dependency.
 
 ## Implementation order
 
-**Phase 13 is implemented. Phase 14 is next.** Phases 1–13
+**Phase 14 is implemented. Phase 15 is next.** Phases 1–14
 all have working implementations. Phase 5 covers a scripting subset, with
 remaining work tracked below. The [shell limits](shell.md#current-limits)
 and [terminal limits](terminal.md#current-limits) describe current behavior.
@@ -193,16 +193,19 @@ and [terminal limits](terminal.md#current-limits) describe current behavior.
 13. **Extended conditionals implemented.** Scripts can combine tests inside
     `[[ ... ]]`, match shell patterns or regular expressions, and read captured
     text from `BASH_REMATCH`. See [extended conditionals](shell.md#extended-conditionals).
+14. **Arrays and variable declarations implemented.** Scripts can forward
+    arguments with spaces and empty entries, use indexed and associative
+    arrays, set variable attributes and read records into an array.
+    See [arrays and variable declarations](shell.md#arrays-and-variable-declarations).
 
 ### Bash and sh compatibility roadmap
 
-The six phases below are planned. Start each phase with regression tests for
+The five phases below are planned. Start each phase with regression tests for
 the affected scripts. Compare output, error behavior, exit status and filesystem
 effects against Bash, and use dash as a second reference for portable scripts.
 
 | Phase | Deliverable | First scripts to check |
 | --- | --- | --- |
-| 14 | Indexed and associative arrays, array expansion, `declare`, `typeset`, `readonly`, `mapfile` and `readarray`. | Forward an array of arguments with empty entries and spaces intact. |
 | 15 | Brace expansion, ANSI-C quoting, backtick substitution, here-strings and the `function` spelling. | Check expansion order, escaped characters and the final newline added by a here-string. |
 | 16 | Invocation flags, shell options, built-ins and special variables listed below. | Run scripts with `-ec`, syntax-check with `-n`, trace with `-x` and disable globbing with `set -f`. |
 | 17 | Bundle essential Unix path and text utilities, starting with `basename`, `dirname`, `head`, `tail`, `wc`, `cut`, `tr`, `sort`, `uniq` and `mktemp`. | Run a text-processing pipeline on Windows without Unix tools on PATH. |

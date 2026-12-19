@@ -183,10 +183,50 @@ impl<'a> Parser<'a> {
 
     fn command_word(
         &mut self,
-        word: Word,
+        mut word: Word,
         words: &mut Vec<Word>,
         redirections: &mut Vec<Redirection>,
     ) -> Result<(), ParseError> {
+        if self.peek() == Some('(')
+            && self.pos == word.span.end
+            && language::plain(&word).is_some_and(|s| {
+                s.strip_suffix('=')
+                    .is_some_and(|name| valid_name(name.strip_suffix('+').unwrap_or(name)))
+            })
+        {
+            let start = self.pos;
+            self.pos += 1;
+            let mut elements = Vec::new();
+            loop {
+                self.skip_trivia()?;
+                match self.peek() {
+                    Some(')') => {
+                        self.pos += 1;
+                        break;
+                    }
+                    None => {
+                        return Err(self.error(
+                            ParseErrorKind::Expected(")"),
+                            start,
+                            self.pos - start,
+                        ));
+                    }
+                    _ if !self.at_word_start() => {
+                        return Err(self.error(
+                            ParseErrorKind::Unexpected("array element"),
+                            self.pos,
+                            1,
+                        ));
+                    }
+                    _ => elements.push(self.word()?),
+                }
+            }
+            word.span.end = self.pos;
+            word.parts.push(WordPart {
+                kind: WordPartKind::Array(elements),
+                span: start..self.pos,
+            });
+        }
         if let Some(text) = language::plain(&word)
             && !text.is_empty()
             && text.bytes().all(|b| b.is_ascii_digit())
@@ -330,12 +370,27 @@ impl<'a> Parser<'a> {
 
     fn word(&mut self) -> Result<Word, ParseError> {
         let start = self.pos;
+        let mut subscript_end = start;
         let mut parts = Vec::new();
 
         while let Some(ch) = self.peek() {
             let part_start = self.pos;
             match ch {
-                ' ' | '\t' | '\n' | '&' | '|' | '<' | '>' | ';' | '(' | ')' => break,
+                ' ' | '\t' | '\n' | '&' | '|' | '<' | '>' | ';' | '(' | ')'
+                    if self.pos >= subscript_end =>
+                {
+                    break;
+                }
+                '[' if self.pos == start || valid_name(&self.source[start..self.pos]) => {
+                    if let Some(len) = super::subscript_len(&self.source[self.pos..]) {
+                        let tail = &self.source[self.pos + len..];
+                        if tail.starts_with('=') || tail.starts_with("+=") {
+                            subscript_end = self.pos + len;
+                        }
+                    }
+                    self.pos += 1;
+                    self.text(&mut parts, ch, part_start);
+                }
                 '\'' => parts.push(self.single_quoted()?),
                 '"' => parts.push(self.double_quoted()?),
                 '\\' => self.escape(&mut parts, false)?,

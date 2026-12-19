@@ -7,6 +7,39 @@ use std::{fmt, ops::Range};
 
 mod parser;
 
+// Find the closing bracket without confusing quoted keys or nested indexes
+// with the end of the subscript. The returned length includes both brackets.
+pub(crate) fn subscript_len(source: &str) -> Option<usize> {
+    let mut depth = 0;
+    let mut quote = None;
+    let mut chars = source.char_indices();
+    while let Some((i, ch)) = chars.next() {
+        if ch == '\\' && quote != Some('\'') {
+            chars.next();
+            continue;
+        }
+        if let Some(q) = quote {
+            if q == ch {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => quote = Some(ch),
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            '\n' | ';' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 pub(crate) use parser::completion::{Target, completion_word};
 pub use parser::parse_script;
 pub use parser::valid_name;
@@ -207,6 +240,8 @@ pub enum WordPartKind {
     Parameter(String),
     CommandSubstitution(String),
     Arithmetic(String),
+    /// Parenthesized assignment values, expanded when the command runs.
+    Array(Vec<Word>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

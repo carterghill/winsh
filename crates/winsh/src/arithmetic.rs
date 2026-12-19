@@ -108,8 +108,10 @@ impl<'s> Parser<'s, '_> {
         .run()
     }
 
-    fn update(&mut self, name: &str, value: i64) {
-        self.shell.set_var(name, value.to_string().into());
+    fn update(&mut self, name: &str, value: i64) -> Result<()> {
+        self.shell
+            .assign_value(name, value.to_string().into(), false)
+            .map_err(Into::into)
     }
 
     fn name(&mut self) -> Option<&'s str> {
@@ -123,6 +125,40 @@ impl<'s> Parser<'s, '_> {
             .count();
         self.pos += len;
         Some(&rest[..len])
+    }
+
+    fn target(&mut self, active: bool) -> Result<Option<String>> {
+        let Some(name) = self.name() else {
+            return Ok(None);
+        };
+        if !self.rest().starts_with('[') {
+            return Ok(Some(name.to_owned()));
+        }
+        self.pos += 1;
+        let key = if self
+            .shell
+            .array(name)
+            .is_some_and(crate::variables::Array::associative)
+        {
+            let (key, _) = self.rest().split_once(']').ok_or("expected ]")?;
+            if key.is_empty() {
+                return Err("empty associative array key".into());
+            }
+            self.pos += key.len();
+            key.to_owned()
+        } else {
+            let n = self.expression(0, active)?;
+            if active {
+                self.shell.numeric_key(name, n)?
+            } else {
+                "0".into()
+            }
+        };
+        if !self.rest().starts_with(']') {
+            return Err("expected ]".into());
+        }
+        self.pos += 1;
+        Ok(Some(format!("{name}[{key}]")))
     }
 
     fn increment(&mut self) -> Option<i64> {
@@ -139,18 +175,18 @@ impl<'s> Parser<'s, '_> {
     }
 
     // Only an unmodified variable reference can be the target of assignment.
-    fn operand(&mut self, active: bool) -> Result<(i64, Option<&'s str>)> {
-        if let Some(name) = self.name() {
+    fn operand(&mut self, active: bool) -> Result<(i64, Option<String>)> {
+        if let Some(name) = self.target(active)? {
             let rest = self.rest();
             let assigning = rest.starts_with('=') && !rest.starts_with("==");
             let value = if active && !assigning {
-                self.variable(name)?
+                self.variable(&name)?
             } else {
                 0
             };
             if let Some(delta) = self.increment() {
                 if active {
-                    self.update(name, value.wrapping_add(delta));
+                    self.update(&name, value.wrapping_add(delta))?;
                 }
                 return Ok((value, None));
             }
@@ -159,12 +195,12 @@ impl<'s> Parser<'s, '_> {
         let rest = self.rest();
         let start = self.pos;
         if let Some(delta) = self.increment() {
-            if let Some(name) = self.name() {
+            if let Some(name) = self.target(active)? {
                 if !active {
                     return Ok((0, None));
                 }
-                let value = self.variable(name)?.wrapping_add(delta);
-                self.update(name, value);
+                let value = self.variable(&name)?.wrapping_add(delta);
+                self.update(&name, value)?;
                 return Ok((value, None));
             }
             // Without a name, ++2 and --2 are pairs of unary operators.
@@ -253,7 +289,7 @@ impl<'s> Parser<'s, '_> {
                 } else {
                     binary(&op[..op.len() - 1], left, right)?
                 };
-                self.update(name, left);
+                self.update(&name, left)?;
             } else {
                 left = binary(op, left, right)?;
             }

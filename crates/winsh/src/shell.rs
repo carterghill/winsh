@@ -4,6 +4,7 @@ use crate::{
     expand, pipeline, platform, redirect,
     streams::Stream,
     syntax::{self, Command, CommandKind, Script, ScriptPipeline, Word, WordPartKind},
+    variables::{self, Assignment, Attributes},
 };
 use std::{
     collections::BTreeMap,
@@ -34,6 +35,7 @@ pub(crate) enum Flow {
 }
 #[derive(Clone)]
 pub(crate) struct SavedVariable {
+    attributes: Option<Attributes>,
     value: Option<OsString>,
     exported: Option<OsString>,
     export_on_assignment: bool,
@@ -63,7 +65,7 @@ pub struct Shell {
     pub(crate) functions: BTreeMap<String, Command>,
     pub(crate) aliases: BTreeMap<String, crate::aliases::Alias>,
     pub(crate) positional: Vec<OsString>,
-    pub(crate) rematch: Vec<OsString>,
+    pub(crate) attributes: BTreeMap<String, Attributes>,
     pub(crate) option_scan: OptionScan,
     // Binding to reinstate after the current command's OPTIND prefix.
     command_optind: Option<SavedVariable>,
@@ -110,7 +112,7 @@ impl Shell {
             functions: BTreeMap::new(),
             aliases: BTreeMap::new(),
             positional: Vec::new(),
-            rematch: Vec::new(),
+            attributes: BTreeMap::new(),
             option_scan: OptionScan::default(),
             command_optind: None,
             traps: Default::default(),
@@ -461,6 +463,7 @@ impl Shell {
             .take(simple.call_target.unwrap_or(simple.words.len()))
             .map_while(assignment)
             .collect();
+        let mut compound = BTreeMap::new();
         let prepared = (|| {
             let mut arguments = Vec::new();
             let mut words = simple.words[assignments.len()..].iter();
@@ -472,10 +475,22 @@ impl Shell {
             for word in words {
                 if arguments
                     .first()
-                    .is_some_and(|name: &OsString| name == "export" || name == "local")
-                    && assignment(word).is_some()
+                    .and_then(|arg: &OsString| arg.to_str())
+                    .is_some_and(variables::is_declaration)
+                    && let Some(binding) = assignment(word)
                 {
-                    arguments.push(expand::scalar(word, self, io)?);
+                    if binding.index.is_some()
+                        || binding
+                            .value
+                            .parts
+                            .iter()
+                            .any(|part| matches!(part.kind, WordPartKind::Array(_)))
+                    {
+                        compound.insert(arguments.len() - 1, binding);
+                        arguments.push(OsString::new());
+                    } else {
+                        arguments.push(expand::scalar(word, self, io)?);
+                    }
                 } else {
                     arguments.extend(expand::fields(word, self, io, true)?);
                 }
@@ -486,13 +501,13 @@ impl Shell {
             Ok(p) => p,
             Err(error) => return self.expansion_failure(error, io),
         };
-        let binding = (!arguments.is_empty()
-            && assignments.iter().any(|(name, _, _)| name == "OPTIND"))
-        .then(|| self.save_var("OPTIND"));
+        let binding = (!arguments.is_empty() && assignments.iter().any(|a| a.name == "OPTIND"))
+            .then(|| self.save_var("OPTIND"));
         let enclosing = std::mem::replace(&mut self.command_optind, binding);
         let outcome = self.invoke_with_assignments(
             &arguments,
             assignments,
+            &compound,
             &simple.redirections,
             io,
             pipe_stderr,
@@ -505,7 +520,8 @@ impl Shell {
     fn invoke_with_assignments(
         &mut self,
         arguments: &[OsString],
-        assignments: Vec<(String, Word, bool)>,
+        assignments: Vec<Assignment>,
+        compound: &BTreeMap<usize, Assignment>,
         redirections: &[syntax::Redirection],
         io: &mut ShellIo,
         pipe_stderr: bool,
@@ -519,40 +535,45 @@ impl Shell {
                 io.duplicate(2, 1)?;
             }
         }
-        let mut saved = BTreeMap::new();
-        for (name, word, append) in assignments {
-            let name = self.parameter_name(&name);
+        let mut saved: BTreeMap<String, SavedVariable> = BTreeMap::new();
+        for binding in assignments {
+            let name = self.parameter_name(&binding.name);
+            if let Err(message) = self.writable(name) {
+                for (key, value) in saved {
+                    self.restore_var(&key, value);
+                }
+                self.abort_script = !temporary;
+                return crate::language_builtins::fail(io, "assignment", message, 1);
+            }
             if temporary && name != "OPTIND" {
                 saved
                     .entry(name.to_owned())
                     .or_insert_with(|| self.save_var(name));
             }
-            let value = match expand::scalar(&word, self, io) {
-                Ok(value) => value,
-                Err(error) => {
-                    for (name, value) in saved {
-                        self.restore_var(&name, value);
-                    }
-                    return self.expansion_failure(error, io);
+            if let Err(error) = self.apply_assignment(&binding, io) {
+                for (key, value) in saved {
+                    self.restore_var(&key, value);
                 }
-            };
-            let mut joined = if append {
-                self.var(name).unwrap_or_default().to_owned()
-            } else {
-                OsString::new()
-            };
-            joined.push(value);
+                return self.expansion_failure(error, io);
+            }
             if temporary {
-                self.set_env(name, joined);
-                self.variables.remove(name);
-            } else {
-                self.set_var(name, joined);
+                self.export_var(name);
             }
         }
         if !temporary && let Some(failure) = redirect::apply(self, redirections, io)? {
             return Ok(failure);
         }
-        let outcome = self.invoke(arguments, io);
+        let outcome = if compound.is_empty() {
+            self.invoke(arguments, io)
+        } else {
+            variables::declare(
+                self,
+                arguments[0].to_str().unwrap(),
+                &arguments[1..],
+                compound,
+                io,
+            )
+        };
         for (name, value) in saved {
             self.restore_var(&name, value);
         }
@@ -811,7 +832,9 @@ impl Shell {
                 let result = (|| {
                     let mut outcome = Outcome::Continue(0);
                     for value in values {
-                        self.set_var(name, value);
+                        if let Err(message) = self.assign_value(name, value, false) {
+                            return crate::language_builtins::fail(io, "for", message, 1);
+                        }
                         outcome = self.execute_script(body, io)?;
                         if self.loop_action(outcome) {
                             break;
@@ -977,17 +1000,11 @@ impl Shell {
         }
     }
     pub(crate) fn var(&self, name: &str) -> Option<&OsStr> {
-        if name == "BASH_REMATCH" && !self.rematch.is_empty() {
-            return Some(&self.rematch[0]);
-        }
-        if let Some(index) = name
-            .strip_prefix("BASH_REMATCH[")
-            .and_then(|s| s.strip_suffix(']'))
-        {
-            return self
-                .rematch
-                .get(index.parse::<usize>().ok()?)
-                .map(OsString::as_os_str);
+        if let Some((base, key)) = variables::reference(name) {
+            if let Some(array) = self.array(base) {
+                return array.get(key);
+            }
+            return (key == "0").then(|| self.var(base)).flatten();
         }
         if let Some((prefix, key)) = name.split_once(':')
             && prefix.eq_ignore_ascii_case("env")
@@ -995,6 +1012,9 @@ impl Shell {
             return self.env(key);
         }
         let name = self.parameter_name(name);
+        if let Some(array) = self.array(name) {
+            return array.get("0");
+        }
         self.variables
             .get(name)
             .map(OsString::as_os_str)
@@ -1021,6 +1041,14 @@ impl Shell {
     }
     pub(crate) fn set_var(&mut self, name: &str, value: OsString) {
         let name = self.parameter_name(name);
+        let (base, key) = variables::reference(name).unwrap_or((name, "0"));
+        if let Some(attrs) = self.attributes.get_mut(base)
+            && let Some(array) = attrs.array.as_mut()
+        {
+            array.put(key, value);
+            attrs.initialized = true;
+            return;
+        }
         if name == "OPTIND" {
             self.option_scan.assign_index(&value);
         }
@@ -1032,10 +1060,8 @@ impl Shell {
         }
     }
     pub(crate) fn unset(&mut self, name: &str) {
-        if name == "BASH_REMATCH" {
-            self.rematch.clear();
-        }
         let name = self.parameter_name(name);
+        self.attributes.remove(name);
         if name == "OPTIND" {
             self.option_scan.index = 0;
         }
@@ -1051,6 +1077,12 @@ impl Shell {
             .any(|key| platform::env_name_eq(key, name))
     }
     pub(crate) fn export_var(&mut self, name: &str) {
+        if let Some(attrs) = self.attributes.get_mut(name)
+            && attrs.array.is_some()
+        {
+            attrs.exported = true;
+            return;
+        }
         if let Some(value) = self.var(name).map(OsStr::to_owned) {
             self.variables.remove(name);
             self.set_env(name, value);
@@ -1060,11 +1092,44 @@ impl Shell {
     }
     fn save_var(&self, name: &str) -> SavedVariable {
         SavedVariable {
+            attributes: self.attributes.get(name).cloned(),
             option_scan: None,
             value: self.variables.get(name).cloned(),
             exported: self.env(name).map(OsStr::to_owned),
             export_on_assignment: self.export_on_assignment(name),
         }
+    }
+    // The first scope to shadow a variable holds its global binding.
+    // Temporarily expose that binding for declare -g, even on a failed write.
+    pub(crate) fn with_global<T>(&mut self, name: &str, write: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(index) = self
+            .scopes
+            .iter()
+            .position(|scope| scope.contains_key(name))
+        else {
+            return write(self);
+        };
+        let local = self.save_local(name);
+        let global = self.scopes[index].remove(name).unwrap();
+        self.restore_var(name, global);
+        let result = write(self);
+        let updated = self.save_local(name);
+        self.scopes[index].insert(name.into(), updated);
+        self.restore_var(name, local);
+        result
+    }
+
+    pub(crate) fn unexport(&mut self, name: &str) {
+        if let Some(attrs) = self.attributes.get_mut(name) {
+            attrs.exported = false;
+        }
+        if let Some(value) = self.env(name).map(OsStr::to_owned) {
+            self.variables.insert(name.into(), value);
+        }
+        self.unassigned_exports
+            .retain(|key| !platform::env_name_eq(key, name));
+        self.environment
+            .retain(|(key, _)| !platform::env_name_eq(key, name));
     }
     pub(crate) fn save_local(&self, name: &str) -> SavedVariable {
         let mut saved = self.save_var(name);
@@ -1091,6 +1156,9 @@ impl Shell {
     }
     fn restore_var(&mut self, name: &str, saved: SavedVariable) {
         self.unset(name);
+        if let Some(attrs) = saved.attributes {
+            self.attributes.insert(name.into(), attrs);
+        }
         if let Some(v) = saved.value {
             if name == "OPTIND" {
                 self.option_scan.assign_index(&v);
@@ -1200,18 +1268,4 @@ fn substitution_input(script: &Script) -> Option<&syntax::Redirection> {
         .then_some(redirect)
 }
 
-pub(crate) fn assignment(word: &Word) -> Option<(String, Word, bool)> {
-    let first = word.parts.first()?;
-    let WordPartKind::Text(text) = &first.kind else {
-        return None;
-    };
-    let (name, value) = text.split_once('=')?;
-    let append = name.ends_with('+');
-    let name = name.strip_suffix('+').unwrap_or(name);
-    if !syntax::valid_name(name) {
-        return None;
-    }
-    let mut word = word.clone();
-    word.parts[0].kind = WordPartKind::Text(value.into());
-    Some((name.into(), word, append))
-}
+pub(crate) use crate::variables::assignment;

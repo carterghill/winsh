@@ -42,9 +42,23 @@ pub(crate) fn evaluate(
                     Some("pipefail") => shell.options.pipefail,
                     _ => false,
                 },
-                "-v" => value
-                    .to_str()
-                    .is_some_and(|name| shell.parameter_is_set(name)),
+                "-v" => value.to_str().is_some_and(|name| {
+                    let Some((base, index)) = crate::variables::reference(name) else {
+                        return shell.parameter_is_set(name);
+                    };
+                    if matches!(index, "@" | "*")
+                        && !shell
+                            .array(base)
+                            .is_some_and(crate::variables::Array::associative)
+                    {
+                        return shell
+                            .array(base)
+                            .map_or_else(|| shell.var(base).is_some(), |a| a.last() >= 0);
+                    }
+                    shell
+                        .builtin_key(base, index)
+                        .is_ok_and(|key| shell.parameter_is_set(&format!("{base}[{key}]")))
+                }),
                 "-t" => value
                     .to_string_lossy()
                     .trim()
@@ -105,8 +119,9 @@ fn binary(
                 .map_err(|e| expand::error(right, e.to_string()))?;
                 return Ok(2);
             };
-            shell.rematch = captures;
-            !shell.rematch.is_empty()
+            let matched = !captures.is_empty();
+            shell.set_captures(captures);
+            matched
         }
         "<" => a < expand::scalar(right, shell, io)?,
         ">" => a > expand::scalar(right, shell, io)?,

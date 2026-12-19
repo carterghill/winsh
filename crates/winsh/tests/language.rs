@@ -14,6 +14,111 @@ fn run(source: &str) -> Output {
 fn cases() -> Vec<(&'static str, &'static str, i32)> {
     vec![
         (
+            r#"a=(
+  [3]=before
+  [-1]=after
+)
+echo "${!a[*]}:${a[-1]}"
+a=(one '' three); IFS=:; printf '<%s>' ${a[@]}; echo
+printf 'a\0\0two words\0end' | { mapfile -d '' -t records; printf '<%s>' "${records[@]}"; }"#,
+            "3:after\n<one><><three>\n<a><><two words><end>",
+            0,
+        ),
+        (
+            r#"x=global; f(){ local x=local; declare -g x=value; echo "$x"; }; f; echo "$x"
+declare -i n=2; declare +i n; n=1+2; echo "$n"
+declare -x flag=yes; declare -p flag; export -n flag; declare -p flag
+declare -A m=([foo]=ok); k=foo; [[ -v 'm[$k]' ]] && echo yes; unset 'm[$k]'; echo "${#m[@]}""#,
+            "local\nvalue\n1+2\ndeclare -x flag=\"yes\"\ndeclare -- flag=\"yes\"\nyes\n0\n",
+            0,
+        ),
+        (
+            r#"a=('' 'two words' '' '*')
+forward(){ printf '%s:' "$#"; printf '<%s>' "$@"; echo; }
+forward "${a[@]}"; forward pre"${a[@]}"post
+a=(); set -- "${a[@]}"; echo "$#"; set -u; echo "${#a[@]}""#,
+            "4:<><two words><><*>\n4:<pre><two words><><*post>\n0\n0\n",
+            0,
+        ),
+        (
+            r#"a=(1 2); i=0; ((a[i++]++)); a[i + 1]=3; ((a[1]+=a[2]))
+echo "${a[*]}:$i:$((a[0]+a[-1]))"; [[ -v a[i] && -v a[@] ]]"#,
+            "2 5 3:1:5\n",
+            0,
+        ),
+        (
+            r#"a=([2]=two [5]=five [9]=nine); echo "${a[@]:3:2}"
+: "${a[4]:=four}"; echo "${!a[@]}"; unset 'a[@]'; echo "${#a[@]}"
+a=(old); f(){ local -a a=("${a[@]}" new); echo "${a[*]}"; }; f; echo "${a[*]}""#,
+            "five nine\n2 4 5 9\n0\nold new\nold\n",
+            0,
+        ),
+        (
+            r#"declare -ai a=(1+2 4); a[1]+=3; declare -p a; readonly -a a
+unset 'a[0]' 2>/dev/null || echo blocked; echo "${a[@]}"
+readonly n=2; ((n++)) 2>/dev/null || echo blocked; echo "$n""#,
+            "declare -ai a=([0]=\"3\" [1]=\"7\")\nblocked\n3 7\nblocked\n2\n",
+            0,
+        ),
+        (
+            r#"IFS=: read -ra a <<'EOF'
+one::two words:four:
+EOF
+printf '<%s>' "${a[@]}"; echo
+printf 'first\nsecond\n' | { mapfile -tn1 a; read -r b; echo "${a[0]}:$b"; }"#,
+            "<one><><two words><four>\nfirst:second\n",
+            0,
+        ),
+        (
+            r#"a=(one 'two words' '' '*'); a+=(last); a[1]+='!'
+printf '<%s>' "${#a[@]}" "${a[@]}"
+echo ":${a[-1]}:${#a[1]}:$a"
+IFS=:; echo "${a[*]}"; b=("${a[@]:1:2}"); declare -p b"#,
+            "<5><one><two words!><><*><last>:last:10:one\none:two words!::*:last\ndeclare -a b=([0]=\"two words!\" [1]=\"\")\n",
+            0,
+        ),
+        (
+            r#"declare -a a=([4]=four five [10]='ten words'); i=2; a[i+1]=three; unset 'a[5]'
+a+=(end); echo "${!a[@]}:${a[10]}:${a[5]-gone}:${a[-2]}"
+printf '<%s>' "${a[@]^^}"; echo; [[ -v a[4] && ! -v a[5] ]]"#,
+            "3 4 10 11:ten words:gone:ten words\n<THREE><FOUR><TEN WORDS><END>\n",
+            0,
+        ),
+        (
+            r#"declare -A m=([name]='Ada Lovelace' ['two words']=ok); k='two words'
+m["$k"]+=!; m[empty]=''; echo "${m[name]}:${m[$k]}:${#m[@]}:${m[empty]+set}"
+unset 'm[name]'; echo "${m[name]:-gone}"; declare -A pairs=(first value second 'b c'); echo "${pairs[second]}""#,
+            "Ada Lovelace:ok!:3:set\ngone\nb c\n",
+            0,
+        ),
+        (
+            r#"typeset -i n=1+2; n+=4; declare -u up='mixed Case'; declare -l low=HELLO; readonly v='a b'
+declare -p n up low v
+a=(outer); f(){ local -a a=(inner 'two words'); declare -i n=4*3; echo "${a[*]}:$n"; }; f; echo "$a:$n"
+{ a+=(worker); echo "${a[*]}"; } & wait; echo "${#a[@]}""#,
+            "declare -i n=\"7\"\ndeclare -u up=\"MIXED CASE\"\ndeclare -l low=\"hello\"\ndeclare -r v=\"a b\"\ninner two words:12\nouter:7\nouter worker\n1\n",
+            0,
+        ),
+        (
+            r#"mapfile -t lines <<'EOF'
+first line
+
+last
+EOF
+printf '<%s>' "${lines[@]}"; echo
+readarray -t -s 1 -n 2 -O 1 lines <<'EOF'
+ignored
+next
+after
+tail
+EOF
+echo "${lines[*]}"
+printf 'a:b::c' | { mapfile -d : -t; printf '<%s>' "${MAPFILE[@]}"; }
+printf 'a\nb' | { readarray r; echo "${#r[0]}:${r[1]}"; }"#,
+            "<first line><><last>\nfirst line next after\n<a><b><><c>2:b\n",
+            0,
+        ),
+        (
             r#"[[ abc =~ (a|ab)(b?) ]] && printf '<%s>' "${BASH_REMATCH[@]}"
 [[ 'two words' =~ ^(two words)$ ]] && echo "${BASH_REMATCH[1]}"
 [[ 1/0 -eq 1 || ok ]] 2>/dev/null && echo recovered
@@ -635,6 +740,24 @@ echo "<$a><$b>""#,
 }
 
 #[test]
+fn readonly_bindings_reject_reassignment_and_input() {
+    for script in [
+        "readonly x=old; x=new",
+        "readonly -a x=(old); x[0]+=new",
+        "declare -Ar x=([name]=old); unset 'x[name]'",
+        "readonly -a x=(old); mapfile -t x </dev/null",
+        "readonly x; read x </dev/null",
+    ] {
+        let output = run(script);
+        assert_eq!(output.status.code(), Some(1), "{script}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("readonly variable"),
+            "{script}"
+        );
+    }
+}
+
+#[test]
 fn language_behaviors_have_explicit_results() {
     for (source, stdout, status) in cases() {
         let actual = run(source);
@@ -830,6 +953,7 @@ fn syntax_tree_keeps_nested_compounds_and_incomplete_input() {
     ));
     for source in [
         "if true",
+        "items=(one two",
         "if true; then echo yes",
         "for x in a; do echo x",
         "for ((i=0; i<2;",
@@ -860,7 +984,7 @@ fn syntax_tree_keeps_nested_compounds_and_incomplete_input() {
         "[[ a && ]]",
         "for ((i=0;i<2)); do :; done",
         "for ((;;;)); do :; done",
-        "items[0]=value",
+        "items=(one; two)",
     ] {
         assert!(parse_script(source).is_err(), "{source}");
     }

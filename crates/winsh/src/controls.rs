@@ -151,6 +151,11 @@ pub(crate) fn getopts(
     let Some(spec) = spec.to_str() else {
         return fail(io, "getopts", "optstring must be UTF-8", 2);
     };
+    for key in ["OPTIND", "OPTARG"] {
+        if let Err(e) = shell.writable(key) {
+            return fail(io, "getopts", e, 1);
+        }
+    }
     let silent = spec.starts_with(':');
     let spec = spec.strip_prefix(':').unwrap_or(spec);
     let argv = if explicit.is_empty() {
@@ -188,13 +193,19 @@ pub(crate) fn getopts(
     }
     shell.publish_optind();
     match optarg {
-        Some(value) => shell.set_var("OPTARG", value),
+        Some(value) => {
+            if let Err(e) = shell.assign_value("OPTARG", value, false) {
+                return fail(io, "getopts", e, 1);
+            }
+        }
         None => shell.unset("OPTARG"),
     }
     let Some(name) = name.to_str().filter(|s| syntax::valid_name(s)) else {
         return fail(io, "getopts", "invalid variable name", 1);
     };
-    shell.set_var(name, option.to_string().into());
+    if let Err(e) = shell.assign_value(name, option.to_string().into(), false) {
+        return fail(io, "getopts", e, 1);
+    }
     Ok(Outcome::Continue(i32::from(next.is_none())))
 }
 

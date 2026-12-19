@@ -715,7 +715,8 @@ done
 | Feature | Supported forms |
 | --- | --- |
 | Scalar assignments | `name=value`, `name+=value`, assignment-only commands, and temporary `name=value command` prefixes. An assignment-only command sets the variables before opening its redirects. Values avoid splitting/globbing. |
-| Exported environment | `export name[=value]` exports a scalar. Exporting an unset name marks its next assignment for export. `unset name` removes the value and export attribute. |
+| Arrays | `args=(one "two words" "")`, `args+=(more)`, `args[i]=value` and `declare -A labels=([key]=value)`. See [arrays and variable declarations](#arrays-and-variable-declarations). |
+| Exported environment | `export name[=value]` exports a scalar. Exporting an unset name marks its next assignment for export. `export -n name` clears the export attribute. `unset name` removes the value and export attribute. |
 | Parameters | `$name`, `${name}`, `$0`…`$9`, `${10}` onward, `$?`, `$#`, `$$`, `$@`, and `$*`. |
 | Parameter operators | `${name-word}`, `${name:-word}`, `+`, `:+`, `=`, `:=`, `?`, `:?`, and `${#name}`. Default words expand lazily. Quote the entire expansion when preserving spaces. |
 | Command substitution | `$(commands)` runs in an isolated session, captures UTF-8 stdout, and removes trailing LF bytes. `$(<file)` reads a file with the same text and trailing-newline rules. Stderr stays on the current stderr. An assignment-only command returns the last substitution's status. |
@@ -751,6 +752,9 @@ membership. Extended glob patterns such as `@(one|two)` are outside this subset.
 | `printf format [values...]` | Repeats the format over the supplied values. Supports `%s`, `%b`, `%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%%`, and basic backslash escapes including `\n`, `\t`, and `\\`. Numeric operands accept an optional sign and decimal, leading-zero octal, or `0x` hexadecimal notation. Width/precision and other formats are unsupported. |
 | `test` / `[` | Empty/nonempty strings, `-n`, `-z`, `-e`, `-f`, `-d`, `-s`, `-r`, `-w`, `-x`, `-L`, `-h`, `-t`, string comparisons `=`, `==`, `!=`, `<`, `>`, integer comparisons `-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`, and leading `!`. `[` requires `]`. Combine tests with shell `&&` / `||`. Quote `<` and `>`. |
 | `read [-r] [names...]` | Read one UTF-8 LF-terminated line without reading ahead. With no names, set REPLY; otherwise split using IFS, with the final name receiving remaining fields. `-r` preserves backslashes. EOF returns 1, including a final partial line. |
+| `read [-r] -a name` | Split one line into an indexed array using IFS. |
+| `mapfile` / `readarray` | Read records into an indexed array. Use `-t` to remove the delimiter. |
+| `declare` / `typeset` / `local` / `readonly` | Declare variables, set attributes and inspect bindings with `-p`. |
 | `set -- [arguments...]` | Replace positional arguments. |
 | `set -e`, `set -u`, `set -o pipefail` | Enable errexit, nounset, and pipefail. Options can be combined as `set -euo pipefail`. Use `+` to disable an option. |
 | `shift [count]` | Drop positional arguments; default one. |
@@ -815,8 +819,65 @@ Winsh uses Rust's regex engine with leftmost-longest matching. Common extended
 regular expressions work, including POSIX classes such as `[[:digit:]]`.
 Backreferences and lookaround are unsupported. Escape extensions, locale
 rules and capture choices for ambiguous nested groups can differ from Bash.
-Regex compilation and capture storage are bounded. Capture indexing supports
-literal nonnegative numbers, with general arrays planned for phase 14.
+Regex compilation and capture storage are bounded. `BASH_REMATCH` follows
+the same indexing and expansion rules as other indexed arrays.
+
+### Arrays and variable declarations
+
+~~~sh
+args=(one "two words" "")
+args+=(last)
+printf '<%s>\n' "${args[@]}"    # four arguments, including the empty one
+
+declare -A labels=([first]="Ada Lovelace")
+key="second name"
+labels["$key"]=Grace
+echo "${labels[$key]}"          # Grace
+~~~
+
+Indexed arrays use zero-based arithmetic subscripts. Gaps are allowed.
+`a=([3]=three four)` fills indexes 3 and 4. `a+=(five)` appends at 5.
+`${a[-1]}` reads the highest occupied index. `unset 'a[3]'` removes one
+element without renumbering the others. `$a` reads element zero.
+Associative arrays use nonempty string keys and also accept alternating
+keys and values in a compound assignment. Winsh enumerates associative
+keys in sorted order. Bash's enumeration order can differ.
+
+- `"${a[@]}"` passes one argument per element. An empty array passes none.
+  `"${a[*]}"` joins the values with the first character of IFS.
+- `${#a[@]}` counts elements. `${#a[3]}` counts characters in one value.
+  `"${!a[@]}"` lists the occupied indexes or keys.
+- `"${a[@]:3:2}"` selects up to two elements starting at index 3 in an
+  indexed array. String transformations such as `"${a[@]^^}"` apply to
+  each value separately.
+
+`declare` and `typeset` create function-local bindings inside functions.
+Use `-g` to target the global binding. `local` requires a function.
+`declare -p name` prints the attributes and value. Supported attributes
+include indexed arrays (`-a`), associative arrays (`-A`), integer arithmetic
+on assignment (`-i`), lowercase (`-l`), uppercase (`-u`), export (`-x`)
+and read-only bindings (`-r` or `readonly`). Use `+i`, `+l`, `+u` or
+`+x` to clear the corresponding attribute. External commands receive
+exported scalars. Arrays stay in the shell and its script workers.
+
+`mapfile -t lines` and `readarray -t lines` read standard input into
+`lines`, preserving blank lines and a final unterminated record. The
+default array is `MAPFILE`. Without `-t`, records include the delimiter.
+Use `-d char` to change the delimiter, `-d ''` for NUL, `-s n` to skip
+records, `-n n` to limit the count (zero reads all), or `-O index` to
+write from an index while preserving other entries. By default the array
+is cleared first. Only standard input (`-u 0`) is supported. Callback
+options and declaration features such as namerefs are outside this subset.
+
+Use `printf` with `\0` to produce NUL-delimited records. Group the reader
+and consumer in the same pipeline stage so they share the array.
+
+~~~sh
+printf '%s\0' 'two words' '' last | {
+    mapfile -d '' -t records
+    printf '<%s>\n' "${records[@]}"
+}
+~~~
 
 ### Arithmetic and C-style loops
 
@@ -847,7 +908,7 @@ Use `10#08` to read a zero-padded decimal. Expressions support parentheses,
 unary `+ - ! ~`, powers (`**`), `+ - * / %`, shifts, comparisons, bitwise
 operators, short-circuit `&&` and `||`, conditional `?:` and comma sequences.
 Assignments include `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `<<=`, `>>=`, `&=`,
-`^=` and `|=`. Prefix and postfix `++` and `--` update scalar variables.
+`^=` and `|=`. Prefix and postfix `++` and `--` update scalars and array elements.
 
 Bare variable names can hold arithmetic expressions. For example, with
 `n=3` and `size='n+1'`, `echo "$((size*2))"` prints 8. Recursive evaluation
@@ -953,12 +1014,11 @@ Bash `exec` flags and the `DEBUG` and `RETURN` trap events are outside this subs
 
 ## Current limits
 
-This is not a full Bash implementation. Arrays, associative arrays,
-`select`, brace expansion, ANSI-C quoting, and backticks
+Winsh implements a Bash subset. `select`, brace expansion, ANSI-C quoting, and backticks
 remain pending. The `function name` spelling is unsupported; use `name() { ...; }`.
 Advanced quoting within parameter default words is not fully Bash-compatible.
 `return` accepts a nonnegative status. Additional shell options, `shopt`,
-readonly variables and POSIX special-built-in error rules
+and POSIX special-built-in error rules
 are not implemented. Unsupported built-in flags/forms report errors.
 
 Here-strings (`<<<`), process substitution, named

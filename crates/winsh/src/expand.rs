@@ -350,6 +350,12 @@ fn append(
     builder: &mut Builder,
 ) -> Result<(), ExpansionError> {
     match &part.kind {
+        WordPartKind::Array(_) => {
+            return Err(ExpansionError::at(
+                part,
+                "array assignment is not a command argument",
+            ));
+        }
         WordPartKind::Text(text) => text_part(text, quoted, part, shell, builder)?,
         WordPartKind::SingleQuoted(text) => builder.literal(text.as_ref(), false),
         WordPartKind::Escaped(ch) => builder.literal(ch.to_string().as_ref(), false),
@@ -392,7 +398,9 @@ fn append_values(
     shell: &Shell,
     builder: &mut Builder,
 ) {
-    if builder.split && (name == "@" || (!quoted && shell.var("IFS") == Some(OsStr::new("")))) {
+    if builder.split
+        && ((quoted && name == "@") || (!quoted && shell.var("IFS") == Some(OsStr::new(""))))
+    {
         for (i, value) in values.iter().enumerate() {
             if i > 0 {
                 builder.fields.push(Field::default());
@@ -402,7 +410,7 @@ fn append_values(
     } else {
         let separator = shell
             .var("IFS")
-            .filter(|_| name == "*")
+            .filter(|_| name == "*" || (builder.split && !quoted))
             .map(|v| v.to_string_lossy().chars().take(1).collect::<String>())
             .unwrap_or_else(|| " ".into());
         builder.parameter_value(name, &values.join(OsStr::new(&separator)), quoted, shell);
@@ -504,12 +512,11 @@ fn check_bound(shell: &Shell, name: &str, part: &WordPart) -> Result<(), Expansi
     Ok(())
 }
 fn name_len(expression: &str) -> usize {
-    if let Some(rest) = expression.strip_prefix("BASH_REMATCH[")
-        && let Some((index, suffix)) = rest.split_once(']')
-        && !index.is_empty()
-        && index.bytes().all(|b| b.is_ascii_digit())
+    if let Some((base, _)) = expression.split_once('[')
+        && crate::syntax::valid_name(base)
+        && let Some(len) = crate::syntax::subscript_len(&expression[base.len()..])
     {
-        return expression.len() - suffix.len();
+        return base.len() + len;
     }
     if expression.starts_with(|c: char| c.is_ascii_digit()) {
         expression.bytes().take_while(u8::is_ascii_digit).count()
@@ -518,6 +525,13 @@ fn name_len(expression: &str) -> usize {
     } else {
         variable_name_len(expression)
     }
+}
+
+fn is_transform(suffix: &str) -> bool {
+    suffix.starts_with(['#', '%', '/', '^', ','])
+        || suffix
+            .strip_prefix(':')
+            .is_some_and(|s| !s.starts_with(['-', '+', '=', '?']))
 }
 
 fn parameter(
@@ -529,46 +543,89 @@ fn parameter(
     builder: &mut Builder,
 ) -> Result<(), ExpansionError> {
     let fail = |message: String| ExpansionError::at(part, message);
-    match expression {
-        "#BASH_REMATCH[@]" | "#BASH_REMATCH[*]" => {
-            builder.expanded(shell.rematch.len().to_string().as_ref(), quoted, shell);
-            return Ok(());
-        }
-        "BASH_REMATCH[@]" | "BASH_REMATCH[*]" => {
-            let name = if expression.ends_with("[@]") {
-                "@"
-            } else {
-                "*"
-            };
-            append_values(&shell.rematch, name, quoted, shell, builder);
-            return Ok(());
-        }
-        _ => {}
-    }
-    if let Some(name) = expression.strip_prefix('#')
-        && !name.is_empty()
-        && name_len(name) == name.len()
-    {
-        check_bound(shell, name, part)?;
-        let length = if matches!(name, "@" | "*") {
-            shell.positional.len()
-        } else {
-            shell.parameter(name).to_string_lossy().chars().count()
-        }
-        .to_string();
-        builder.expanded(length.as_ref(), quoted, shell);
-        return Ok(());
-    }
+    let length = expression
+        .strip_prefix('#')
+        .filter(|s| !s.is_empty() && name_len(s) == s.len());
     let indirect = expression
         .strip_prefix('!')
         .filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'));
-    let expression = indirect.unwrap_or(expression);
+    let expression = length.or(indirect).unwrap_or(expression);
     let (mut name, suffix) = expression.split_at(name_len(expression));
+    let resolved;
+    let mut array_values = None;
+    if let Some((base, index)) = crate::variables::reference(name) {
+        if matches!(index, "@" | "*") {
+            let array = shell.array(base);
+            let entries = if let Some(array) = array {
+                array.entries()
+            } else {
+                shell
+                    .var(base)
+                    .map(|v| ("0".into(), v))
+                    .into_iter()
+                    .collect()
+            };
+            if length.is_some() {
+                builder.expanded(entries.len().to_string().as_ref(), quoted, shell);
+                return Ok(());
+            }
+            let mut values: Vec<_> = entries
+                .into_iter()
+                .map(|(key, value)| {
+                    let offset = key.parse::<i64>().ok();
+                    let value = if indirect.is_some() {
+                        OsString::from(key)
+                    } else {
+                        value.to_owned()
+                    };
+                    (offset, value)
+                })
+                .collect();
+            if is_transform(suffix) {
+                transform::array(
+                    &mut values,
+                    array.is_some_and(crate::variables::Array::associative),
+                    suffix,
+                    part,
+                    shell,
+                    io,
+                )?;
+            }
+            let values: Vec<_> = values.into_iter().map(|(_, v)| v).collect();
+            if suffix.is_empty() || is_transform(suffix) {
+                append_values(&values, index, quoted, shell, builder);
+                return Ok(());
+            }
+            array_values = Some((index, values));
+        } else {
+            let word = crate::syntax::parse_fragment(index).map_err(|e| fail(e.to_string()))?;
+            let key = shell.key_for(
+                base,
+                &word,
+                shell
+                    .array(base)
+                    .is_some_and(crate::variables::Array::associative),
+                io,
+            )?;
+            resolved = format!("{base}[{key}]");
+            name = &resolved;
+        }
+    }
+    if length.is_some() {
+        check_bound(shell, name, part)?;
+        let n = if matches!(name, "@" | "*") {
+            shell.positional.len()
+        } else {
+            shell.parameter(name).to_string_lossy().chars().count()
+        };
+        builder.expanded(n.to_string().as_ref(), quoted, shell);
+        return Ok(());
+    }
     if name.is_empty() {
         return Err(fail("bad parameter expansion".into()));
     }
     let target;
-    if indirect.is_some() {
+    if indirect.is_some() && array_values.is_none() {
         check_bound(shell, name, part)?;
         target = shell.parameter(name);
         name = target
@@ -585,11 +642,7 @@ fn parameter(
         }
         return Ok(());
     }
-    if suffix.starts_with(['#', '%', '/', '^', ','])
-        || suffix
-            .strip_prefix(':')
-            .is_some_and(|s| !s.starts_with(['-', '+', '=', '?']))
-    {
+    if is_transform(suffix) {
         check_bound(shell, name, part)?;
         return transform::expand(name, suffix, part, quoted, shell, io, builder);
     }
@@ -601,11 +654,17 @@ fn parameter(
     if !matches!(op, '-' | '+' | '=' | '?') {
         return Err(fail("unsupported parameter operator".into()));
     }
-    let set = shell.parameter_is_set(name) && (!null || !value.is_empty());
+    let set = if let Some((_, values)) = &array_values {
+        !values.is_empty() && (!null || values.len() > 1 || !values[0].is_empty())
+    } else {
+        shell.parameter_is_set(name) && (!null || !value.is_empty())
+    };
     let use_word = if op == '+' { set } else { !set };
     if !use_word {
         if op == '+' {
             builder.expanded(OsStr::new(""), quoted, shell);
+        } else if let Some((index, values)) = &array_values {
+            append_values(values, index, quoted, shell, builder);
         } else if name == "@" {
             positional(quoted, shell, builder);
         } else {
@@ -640,10 +699,14 @@ fn parameter(
         )));
     }
     if op == '=' {
-        if !crate::syntax::valid_name(name) {
+        if array_values.is_some()
+            || (!crate::syntax::valid_name(name) && crate::variables::reference(name).is_none())
+        {
             return Err(fail("cannot assign to special parameter".into()));
         }
-        shell.set_var(name, expanded.clone());
+        shell
+            .assign_value(name, expanded.clone(), false)
+            .map_err(fail)?;
     }
     builder.expanded(&expanded, quoted, shell);
     Ok(())

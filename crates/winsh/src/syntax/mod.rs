@@ -60,6 +60,13 @@ pub struct Command {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum CommandKind {
     Simple(SimpleCommand),
+    Arithmetic(Word),
+    ArithmeticFor {
+        init: Word,
+        condition: Word,
+        update: Word,
+        body: Script,
+    },
     Group {
         body: Script,
         subshell: bool,

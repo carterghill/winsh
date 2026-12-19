@@ -439,7 +439,9 @@ impl Shell {
             }
             expand::ExpansionFailure::Unbound(_) if !self.jobs.interactive => Outcome::Exit(1),
             expand::ExpansionFailure::Unbound(_) => Outcome::Continue(1),
-            expand::ExpansionFailure::Invalid(_) => Outcome::Continue(2),
+            expand::ExpansionFailure::Invalid(_) | expand::ExpansionFailure::Arithmetic(_) => {
+                Outcome::Continue(2)
+            }
         })
     }
     fn simple(
@@ -628,9 +630,78 @@ impl Shell {
             Ok(Outcome::Continue(self.run_program(arguments, None, io)?))
         }
     }
+    fn arithmetic_failure(
+        &mut self,
+        error: expand::ExpansionError,
+        io: &mut ShellIo,
+    ) -> io::Result<Outcome> {
+        // A failed calculation is a command failure. Errors expanding the
+        // operands (e.g. ${name:?message}) still stop the current script.
+        if !matches!(error.cause, expand::ExpansionFailure::Arithmetic(_)) {
+            return self.expansion_failure(error, io);
+        }
+        io.err(format_args!("winsh: (( )): {error}\n"))?;
+        Ok(Outcome::Continue(1))
+    }
+
+    fn arithmetic_for(
+        &mut self,
+        init: &Word,
+        condition: &Word,
+        update: &Word,
+        body: &Script,
+        io: &mut ShellIo,
+    ) -> io::Result<Outcome> {
+        if let Err(error) = expand::arithmetic(init, self, io) {
+            return self.arithmetic_failure(error, io);
+        }
+        // Syntactically omitted conditions are true. An expression which
+        // expands to the empty string still evaluates to zero.
+        let unconditional = condition
+            .parts
+            .iter()
+            .all(|part| matches!(&part.kind, WordPartKind::Text(s) if s.trim().is_empty()));
+        let mut result = Outcome::Continue(0);
+        loop {
+            if !unconditional {
+                match expand::arithmetic(condition, self, io) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(error) => return self.arithmetic_failure(error, io),
+                }
+            }
+            result = self.execute_script(body, io)?;
+            if self.loop_action(result) {
+                break;
+            }
+            if let Err(error) = expand::arithmetic(update, self, io) {
+                return self.arithmetic_failure(error, io);
+            }
+        }
+        Ok(result)
+    }
+
     fn compound(&mut self, kind: &CommandKind, io: &mut ShellIo) -> io::Result<Outcome> {
         match kind {
             CommandKind::Simple(_) => unreachable!(),
+            CommandKind::Arithmetic(word) => {
+                let outcome = match expand::arithmetic(word, self, io) {
+                    Ok(value) => Outcome::Continue(i32::from(value == 0)),
+                    Err(error) => self.arithmetic_failure(error, io)?,
+                };
+                self.check_failure(outcome, io)
+            }
+            CommandKind::ArithmeticFor {
+                init,
+                condition,
+                update,
+                body,
+            } => {
+                self.loop_depth += 1;
+                let result = self.arithmetic_for(init, condition, update, body, io);
+                self.loop_depth -= 1;
+                result
+            }
             CommandKind::Function { name, body } => {
                 self.functions.insert(name.clone(), *body.clone());
                 Ok(Outcome::Continue(0))

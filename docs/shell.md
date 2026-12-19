@@ -719,13 +719,13 @@ done
 | Parameters | `$name`, `${name}`, `$0`…`$9`, `${10}` onward, `$?`, `$#`, `$$`, `$@`, and `$*`. |
 | Parameter operators | `${name-word}`, `${name:-word}`, `+`, `:+`, `=`, `:=`, `?`, `:?`, and `${#name}`. Default words expand lazily. Quote the entire expansion when preserving spaces. |
 | Command substitution | `$(commands)` runs in an isolated session, captures UTF-8 stdout, and removes trailing LF bytes. `$(<file)` reads a file with the same text and trailing-newline rules. Stderr stays on the current stderr. An assignment-only command returns the last substitution's status. |
-| Integer expansion | `$((expression))` with decimal/octal/hex integers, integer-valued scalar names, parentheses, unary `+ - ! ~`, arithmetic `+ - * / %`, shifts, comparisons, bitwise operators, and short-circuit `&&` / `||`. Arithmetic wraps at 64 bits; division errors return 2. |
+| Integer arithmetic | `$((expression))` expands to a number. `((expression))` tests its value as a command. Both support [assignments and other arithmetic operators](#arithmetic-and-c-style-loops). |
 | Field splitting | Unquoted parameter/substitution results split using IFS (default space/tab/LF); quoted results preserve empty arguments and spaces. `"$@"` preserves separate positional arguments. |
 | Pathname patterns | Unquoted `*`, `?`, and bracket/range/negated classes. Matches are sorted, exclude leading-dot names unless explicitly requested, and leave unmatched patterns literal. Use slash path separators. |
 | Lists | Newlines, `;`, `&&`, `||`, and pipeline negation `!`. AND/OR lists evaluate left to right and skip expansions in commands they skip. |
 | Branches | `if commands; then commands; elif commands; then commands; else commands; fi`. |
 | Pattern matching | `case word in pattern) commands ;; esac`. Alternatives use `|`. Patterns support `*`, `?`, and bracket classes/ranges, and can match slashes and leading dots. Quoting makes pattern characters literal. |
-| Loops | `for name in words; do commands; done`, `for name; do commands; done` over positional arguments, and `while` / `until commands; do commands; done`. |
+| Loops | `for name in words; do commands; done`, `for name; do commands; done` over positional arguments, `for ((init; condition; update)); do commands; done`, and `while` / `until commands; do commands; done`. |
 | Loop control | `break [positive-count]`, `continue [positive-count]`; counts can unwind nested loops. |
 | Groups | `{ commands; }` shares state; `(commands)` isolates state. Groups and compound commands can have redirections or be pipeline stages. |
 | Functions | `name() { commands; }`, arguments, recursion, `local name[=value]`, and `return [status]`. Functions share session state, with temporary arguments and dynamically scoped local variables. |
@@ -774,6 +774,48 @@ dependency. Windows exported names are case-insensitive, while unexported scalar
 names are case-sensitive. Native exit codes retain 32 bits. Filename matches use
 case-sensitive pattern comparisons and Rust string ordering, rather than Bash
 locale collation. These differences can affect cross-platform scripts.
+
+### Arithmetic and C-style loops
+
+~~~sh
+total=0
+for ((i=1; i<=5; i++)); do
+    ((i == 3)) && continue
+    ((total += i ** 2))
+done
+echo "$total"                 # 46
+echo "$((total > 40 ? 1 : 0))"  # 1
+~~~
+
+The initializer runs once. The condition runs before each iteration and an
+omitted condition is true. The update runs after the body, including after
+`continue`. A `break` skips the update. All three clauses are optional, so
+`for ((;;)); do ...; done` runs until something stops it. A loop returns the
+last body status, or zero if the body never ran.
+
+An arithmetic command returns status 0 for a nonzero value and 1 for zero.
+With `set -e`, a standalone `((i++))` exits the script when `i` starts at zero
+because postfix increment returns the old value. The update in a loop header
+can evaluate to zero without triggering `set -e`.
+
+Arithmetic uses wrapping signed 64-bit integers. Literals support decimal,
+leading-zero octal, hexadecimal and `base#digits` for bases 2 through 64.
+Use `10#08` to read a zero-padded decimal. Expressions support parentheses,
+unary `+ - ! ~`, powers (`**`), `+ - * / %`, shifts, comparisons, bitwise
+operators, short-circuit `&&` and `||`, conditional `?:` and comma sequences.
+Assignments include `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `<<=`, `>>=`, `&=`,
+`^=` and `|=`. Prefix and postfix `++` and `--` update scalar variables.
+
+Bare variable names can hold arithmetic expressions. For example, with
+`n=3` and `size='n+1'`, `echo "$((size*2))"` prints 8. Recursive evaluation
+uses arithmetic syntax only. Nesting is limited to 64 levels and each
+evaluation allows up to 65,536 recursive variable reads. Missing names
+evaluate to zero unless `set -u` is active. Plain assignment can initialize
+an unset variable under `set -u`.
+
+Division by zero, negative powers and invalid assignments fail an arithmetic
+command with status 1. In `$((...))` these are expansion errors and stop the
+current evaluation with status 2.
 
 ### File tests and field splitting
 
@@ -869,9 +911,7 @@ Bash `exec` flags and the `DEBUG` and `RETURN` trap events are outside this subs
 ## Current limits
 
 This is not a full Bash implementation. Arrays, associative arrays,
-`select`, `[[ ... ]]`, arithmetic commands/for loops, arithmetic assignment,
-increment/decrement, exponentiation, ternary/comma operators, recursive variable
-expressions in arithmetic, brace expansion, ANSI-C quoting, and backticks
+`select`, `[[ ... ]]`, brace expansion, ANSI-C quoting, and backticks
 remain pending. The `function name` spelling is unsupported; use `name() { ...; }`.
 Advanced quoting within parameter default words is not fully Bash-compatible.
 `return` accepts a nonnegative status. Additional shell options, `shopt`,

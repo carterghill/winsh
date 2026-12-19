@@ -1,6 +1,6 @@
 //! Parameter transformations run before field splitting and pathname expansion.
 use super::*;
-use crate::{arithmetic, glob, syntax};
+use crate::{glob, syntax};
 
 enum Transform {
     Trim {
@@ -108,9 +108,7 @@ impl Transform {
         if op == ':' {
             let (start, length) = syntax::split_operand(rest, ':').map_err(syntax_error)?;
             let mut number = |word: &Word| {
-                let text = scalar(word, shell, io)?;
-                arithmetic::evaluate(&text.to_string_lossy(), shell)
-                    .map_err(|e| ExpansionError::at(part, e))
+                arithmetic(word, shell, io).map_err(|e| ExpansionError::at(part, e.cause))
             };
             let offset = number(&start)?;
             let length = length

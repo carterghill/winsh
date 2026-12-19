@@ -18,6 +18,7 @@ pub(crate) struct ExpansionError {
 #[derive(Debug)]
 pub(crate) enum ExpansionFailure {
     Invalid(String),
+    Arithmetic(String),
     Unbound(String),
 }
 impl From<String> for ExpansionFailure {
@@ -41,7 +42,9 @@ impl ExpansionError {
 impl fmt::Display for ExpansionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.cause {
-            ExpansionFailure::Invalid(message) => f.write_str(message)?,
+            ExpansionFailure::Invalid(message) | ExpansionFailure::Arithmetic(message) => {
+                f.write_str(message)?
+            }
             ExpansionFailure::Unbound(name) => write!(f, "{name}: unbound variable")?,
         }
         write!(f, " at bytes {}..{}", self.span.start, self.span.end)
@@ -295,6 +298,28 @@ pub(crate) fn scalar(
 ) -> Result<OsString, ExpansionError> {
     Ok(fields(word, shell, io, false)?.pop().unwrap_or_default())
 }
+
+/// Arithmetic expands as a single string. In particular a leading ~ is
+/// bitwise complement and never a request for the home directory.
+pub(crate) fn arithmetic(
+    word: &Word,
+    shell: &mut Shell,
+    io: &mut ShellIo,
+) -> Result<i64, ExpansionError> {
+    let mut builder = Builder::new(false);
+    for part in &word.parts {
+        append(part, true, shell, io, &mut builder)?;
+    }
+    let text = builder.current().value.to_string_lossy();
+    crate::arithmetic::evaluate(&text, shell).map_err(|cause| ExpansionError {
+        cause: match cause {
+            ExpansionFailure::Invalid(message) => ExpansionFailure::Arithmetic(message),
+            other => other,
+        },
+        span: word.span.clone(),
+    })
+}
+
 fn append(
     part: &WordPart,
     quoted: bool,
@@ -324,9 +349,8 @@ fn append(
         WordPartKind::Arithmetic(expression) => {
             let word = crate::syntax::parse_fragment(expression)
                 .map_err(|error| ExpansionError::at(part, error.to_string()))?;
-            let expanded = scalar(&word, shell, io)?;
-            let value = crate::arithmetic::evaluate(&expanded.to_string_lossy(), shell)
-                .map_err(|cause| ExpansionError::at(part, cause))?;
+            let value = arithmetic(&word, shell, io)
+                .map_err(|error| ExpansionError::at(part, error.cause))?;
             builder.expanded(value.to_string().as_ref(), quoted, shell);
         }
         WordPartKind::Parameter(expression) => {

@@ -222,6 +222,82 @@ impl Parser<'_> {
         Ok(script)
     }
 
+    fn arithmetic_clause(&mut self, header: bool) -> Result<Word, ParseError> {
+        let mut depth = 0usize;
+        fragment(self, false, |ch| {
+            match ch {
+                '(' => depth += 1,
+                ')' if depth == 0 => return true,
+                ')' => depth -= 1,
+                ';' if header && depth == 0 => return true,
+                _ => {}
+            }
+            false
+        })
+    }
+
+    fn arithmetic_separator(&mut self, token: &'static str) -> Result<(), ParseError> {
+        if self.source[self.pos..].starts_with(token) {
+            self.pos += token.len();
+            Ok(())
+        } else {
+            let remaining = &self.source[self.pos..];
+            let kind = if token.starts_with(remaining) {
+                ParseErrorKind::Expected(token)
+            } else {
+                ParseErrorKind::Unexpected("arithmetic delimiter")
+            };
+            Err(self.error(kind, self.pos, 0))
+        }
+    }
+
+    fn arithmetic_command(&mut self) -> Result<Option<Word>, ParseError> {
+        if !self.source[self.pos..].starts_with("((") {
+            return Ok(None);
+        }
+        let start = self.pos;
+        self.pos += 2;
+        let word = self.arithmetic_clause(false)?;
+        let rest = &self.source[self.pos..];
+        if rest.starts_with(')') && !rest.starts_with("))") && rest.len() > 1 {
+            // A single closing parenthesis can end a nested subshell, as
+            // in ((echo inner); echo outer).
+            self.pos = start;
+            return Ok(None);
+        }
+        self.arithmetic_separator("))")?;
+        Ok(Some(word))
+    }
+
+    fn arithmetic_for(&mut self, depth: usize) -> Result<CommandKind, ParseError> {
+        self.pos += 2;
+        let init = self.arithmetic_clause(true)?;
+        self.arithmetic_separator(";")?;
+        let condition = self.arithmetic_clause(true)?;
+        self.arithmetic_separator(";")?;
+        let update = self.arithmetic_clause(true)?;
+        self.arithmetic_separator("))")?;
+        self.skip_spaces();
+        if self.peek() == Some(';') {
+            self.pos += 1;
+        }
+        self.skip_trivia()?;
+        let end = if self.take_keyword("{") {
+            "}"
+        } else {
+            self.expect_keyword("do")?;
+            "done"
+        };
+        let body = self.nonempty_list(&[end], depth)?;
+        self.expect_keyword(end)?;
+        Ok(CommandKind::ArithmeticFor {
+            init,
+            condition,
+            update,
+            body,
+        })
+    }
+
     fn language_command(&mut self, depth: usize) -> Result<Command, ParseError> {
         self.skip_spaces();
         let kind = if self.take_keyword("if") {
@@ -263,56 +339,68 @@ impl Parser<'_> {
             }
         } else if self.take_keyword("for") {
             self.skip_spaces();
-            let name_word = self.word()?;
-            let name = plain(&name_word)
-                .filter(|name| valid_name(name))
-                .ok_or_else(|| {
-                    self.error(
-                        ParseErrorKind::Unexpected("for variable name"),
-                        name_word.span.start,
-                        name_word.span.len(),
-                    )
-                })?
-                .to_owned();
-            self.skip_spaces();
-            // Newlines may precede `in`, but a semicolon starts the `do` form.
-            let mut separator = false;
-            while self.peek() == Some('\n') {
-                separator = true;
-                self.skip_trivia()?;
-            }
-            let words = if self.take_keyword("in") {
-                let mut words = Vec::new();
-                self.skip_spaces();
-                while !matches!(self.peek(), None | Some(';' | '\n' | '#')) {
-                    if matches!(self.peek(), Some('&' | '|' | '<' | '>' | '(' | ')')) {
-                        return Err(self.error(
-                            ParseErrorKind::Unexpected("for word"),
-                            self.pos,
-                            1,
-                        ));
-                    }
-                    words.push(self.word()?);
-                    self.skip_spaces();
-                }
-                Some(words)
+            if self.source[self.pos..].starts_with("((") {
+                self.arithmetic_for(depth)?
             } else {
-                None
-            };
-            if self.peek() == Some(';') {
-                self.pos += 1;
-                separator = true;
-            } else if words.is_some() && !matches!(self.peek(), Some('\n' | '#') | None) {
-                return Err(self.error(ParseErrorKind::Unexpected("for separator"), self.pos, 0));
+                let name_word = self.word()?;
+                let name = plain(&name_word)
+                    .filter(|name| valid_name(name))
+                    .ok_or_else(|| {
+                        self.error(
+                            ParseErrorKind::Unexpected("for variable name"),
+                            name_word.span.start,
+                            name_word.span.len(),
+                        )
+                    })?
+                    .to_owned();
+                self.skip_spaces();
+                // Newlines may precede `in`, but a semicolon starts the `do` form.
+                let mut separator = false;
+                while self.peek() == Some('\n') {
+                    separator = true;
+                    self.skip_trivia()?;
+                }
+                let words = if self.take_keyword("in") {
+                    let mut words = Vec::new();
+                    self.skip_spaces();
+                    while !matches!(self.peek(), None | Some(';' | '\n' | '#')) {
+                        if matches!(self.peek(), Some('&' | '|' | '<' | '>' | '(' | ')')) {
+                            return Err(self.error(
+                                ParseErrorKind::Unexpected("for word"),
+                                self.pos,
+                                1,
+                            ));
+                        }
+                        words.push(self.word()?);
+                        self.skip_spaces();
+                    }
+                    Some(words)
+                } else {
+                    None
+                };
+                if self.peek() == Some(';') {
+                    self.pos += 1;
+                    separator = true;
+                } else if words.is_some() && !matches!(self.peek(), Some('\n' | '#') | None) {
+                    return Err(self.error(
+                        ParseErrorKind::Unexpected("for separator"),
+                        self.pos,
+                        0,
+                    ));
+                }
+                if words.is_none() && !separator && self.peek().is_some() {
+                    return Err(self.error(
+                        ParseErrorKind::Unexpected("for separator"),
+                        self.pos,
+                        0,
+                    ));
+                }
+                self.skip_trivia()?;
+                self.expect_keyword("do")?;
+                let body = self.nonempty_list(&["done"], depth)?;
+                self.expect_keyword("done")?;
+                CommandKind::For { name, words, body }
             }
-            if words.is_none() && !separator && self.peek().is_some() {
-                return Err(self.error(ParseErrorKind::Unexpected("for separator"), self.pos, 0));
-            }
-            self.skip_trivia()?;
-            self.expect_keyword("do")?;
-            let body = self.nonempty_list(&["done"], depth)?;
-            self.expect_keyword("done")?;
-            CommandKind::For { name, words, body }
         } else if self.take_keyword("{") {
             let body = self.nonempty_list(&["}"], depth)?;
             self.expect_keyword("}")?;
@@ -320,6 +408,8 @@ impl Parser<'_> {
                 body,
                 subshell: false,
             }
+        } else if let Some(word) = self.arithmetic_command()? {
+            CommandKind::Arithmetic(word)
         } else if self.peek() == Some('(') {
             self.pos += 1;
             let body = self.nonempty_list(&[")"], depth)?;
@@ -549,14 +639,35 @@ pub(crate) fn split_operand(
 
 fn operand(source: &str, quoted: bool, separator: Option<char>) -> Result<Word, ParseError> {
     let mut parser = Parser::new(source, 0, 0);
+    let mut conditionals = 0;
+    fragment(&mut parser, quoted, |ch| {
+        // A substring offset may itself contain one or more ?: expressions.
+        if separator == Some(':') {
+            if ch == '?' {
+                conditionals += 1;
+            } else if ch == ':' && conditionals > 0 {
+                conditionals -= 1;
+                return false;
+            }
+        }
+        Some(ch) == separator
+    })
+}
+
+fn fragment(
+    parser: &mut Parser<'_>,
+    quoted: bool,
+    mut stop: impl FnMut(char) -> bool,
+) -> Result<Word, ParseError> {
+    let first = parser.pos;
     let mut parts = Vec::new();
     while let Some(ch) = parser.peek() {
         let start = parser.pos;
         match ch {
-            ch if Some(ch) == separator => break,
+            ch if stop(ch) => break,
             '\'' if !quoted => parts.push(parser.single_quoted()?),
             '"' => parts.push(parser.double_quoted()?),
-            '\\' if quoted && source[start + 1..].starts_with('}') => {
+            '\\' if quoted && parser.source[start + 1..].starts_with('}') => {
                 parser.escape(&mut parts, false)?
             }
             '\\' => parser.escape(&mut parts, quoted)?,
@@ -570,7 +681,7 @@ fn operand(source: &str, quoted: bool, separator: Option<char>) -> Result<Word, 
     }
     Ok(Word {
         parts,
-        span: 0..parser.pos,
+        span: first..parser.pos,
     })
 }
 

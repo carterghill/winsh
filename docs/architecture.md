@@ -137,7 +137,7 @@ no shell framework, async runtime, or GUI toolkit dependency.
 
 ## Implementation order
 
-**Phase 11 is implemented. Phase 12 is next.** Phases 1–11
+**Phase 12 is implemented. Phase 13 is next.** Phases 1–12
 all have working implementations. Phase 5 covers a scripting subset, with
 remaining work tracked below. The [shell limits](shell.md#current-limits)
 and [terminal limits](terminal.md#current-limits) describe current behavior.
@@ -186,16 +186,19 @@ and [terminal limits](terminal.md#current-limits) describe current behavior.
     accept `/dev/null` on Windows. File tests cover access, links and terminals.
     Expansions and `read` share IFS separator rules, including mixed delimiters.
     See [file tests and field splitting](shell.md#file-tests-and-field-splitting).
+12. **Advanced arithmetic and C-style loops implemented.** Integer expressions
+    support assignment, increments, decrements, powers, conditionals, commas
+    and recursive scalar evaluation. Arithmetic commands and loop headers use
+    the same evaluator. See [arithmetic and C-style loops](shell.md#arithmetic-and-c-style-loops).
 
 ### Bash and sh compatibility roadmap
 
-The eight phases below are planned. Start each phase with regression tests for
+The seven phases below are planned. Start each phase with regression tests for
 the affected scripts. Compare output, error behavior, exit status and filesystem
 effects against Bash, and use dash as a second reference for portable scripts.
 
 | Phase | Deliverable | First scripts to check |
 | --- | --- | --- |
-| 12 | Arithmetic assignment, increments, decrements, exponentiation, ternary and comma expressions, recursive variable evaluation, `(( ))` and C-style loops. | Check counter updates, short-circuiting and the exit status of zero-valued expressions under `set -e`. |
 | 13 | Bash `[[ ]]` with logical operators, pattern comparisons, regex matching and quoted operands. | Compare a literal asterisk with an unquoted wildcard and test paths containing spaces. |
 | 14 | Indexed and associative arrays, array expansion, `declare`, `typeset`, `readonly`, `mapfile` and `readarray`. | Forward an array of arguments with empty entries and spaces intact. |
 | 15 | Brace expansion, ANSI-C quoting, backtick substitution, here-strings and the `function` spelling. | Check expansion order, escaped characters and the final newline added by a here-string. |

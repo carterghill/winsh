@@ -15,6 +15,8 @@ Script
         Group                { list; } or (list)
         If                   condition/body pairs and optional else
         Case                 subject, pattern alternatives, bodies, and terminators
+        Arithmetic           (( expression )) with deferred expansions
+        ArithmeticFor        initialization, condition, update and body
         For / While          loop words/conditions and body
         Function             name and deferred compound body
 ~~~
@@ -24,6 +26,12 @@ The parser recognizes `if`/`elif`/`else`/`fi`, `for`/`in`/`do`/`done`,
 with reserved-word spelling remain ordinary words. The evaluator identifies
 assignment prefixes from unquoted leading `name=` text; the parser retains them
 as words. Compound commands may have trailing redirections and appear in pipelines.
+
+`Arithmetic` stores an expression as a `Word` with source spans. `ArithmeticFor`
+stores three such words and a body script. Only top-level semicolons separate
+the clauses in `for ((init; condition; update))`. Parentheses, quoted text and
+substitutions inside a clause keep their own delimiters. The evaluator expands
+each clause when it runs, so the condition and update can see changes in the body.
 
 The earlier APIs remain available:
 

@@ -14,6 +14,84 @@ fn run(source: &str) -> Output {
 fn cases() -> Vec<(&'static str, &'static str, i32)> {
     vec![
         (
+            r#"s=abcdef; i=0; echo "${s:(i == 0 ? 1 : 2):3}:${s:i++:2}:$i"
+((echo inner); echo outer)
+((1/0)) 2>/dev/null || echo caught
+trap 'echo error:$?' ERR; ((0)); echo "$?"; ! ((1)); ((0)) || echo ok"#,
+            "bcd:ab:1\ninner\nouter\ncaught\nerror:1\n1\nok\n",
+            0,
+        ),
+        (
+            r#"for ((i=0;
+                     i<4;
+                     ++i)); do
+    for x in a b; do
+        ((i == 2)) && break 2
+        cat <<EOF
+$i$x
+EOF
+    done
+done
+echo "$i"
+for ((i=2; i; i--)) { echo "$i"; }"#,
+            "0a\n0b\n1a\n1b\n2\n2\n1\n",
+            0,
+        ),
+        (
+            r#"set -u; echo "$((a=b=3)):$a:$b"; echo "$((a++)):$((++a)):$((b--)):$((--b)):$a:$b"
+((a *= 4, a /= 2, a %= 7, a <<= 2, a >>= 1, a |= 8, a ^= 1, a &= 7, a += 3, a -= 1))
+echo "$a""#,
+            "3:3:3\n3:5:3:1:5:1\n9\n",
+            0,
+        ),
+        (
+            r#"echo "$((2**3**2)):$((-2**2)):$((~0)):$((10#08 + 2#101))"
+a='b+1'; b='2*3'; echo "$((a*2)):$((++a)):$a"
+echo "$((0 ? 1/0 : 1 ? 2,3 : 4)):$((1 ? 7 : 1/0))""#,
+            "512:4:-1:13\n14:8:8\n3:7\n",
+            0,
+        ),
+        (
+            r#"set -eu; ((i=0)) || echo zero
+(( 0 && ++absent )) || echo skipped
+(( 1 || i++ )); (( i == 0 ? ++i : ++absent ))
+if ((i--)); then echo "$i"; fi
+((i++)); echo unreachable"#,
+            "zero\nskipped\n0\n",
+            1,
+        ),
+        (
+            r#"set -e; total=0; for ((i=0, j=5; i<j; i++, --j)); do
+    if ((i == 1)); then continue; fi
+    ((total += i+j))
+done
+echo "$total:$i:$j"
+for ((;;)); do ((++i)); ((i == 5)) && break; done; echo "$i""#,
+            "10:3:2\n5\n",
+            0,
+        ),
+        (
+            r#"for ((i=0; i<3; i++)); do
+    for ((j=0; j<3; j++)); do
+        ((i==1)) && continue 2
+        ((j==2)) && break
+        echo "$i,$j"
+    done
+done
+for ((;0;)); do false; done; echo "empty=$?"
+for ((i=0;i<2;i++)); do false; done; echo "last=$?""#,
+            "0,0\n0,1\n2,0\n2,1\nempty=0\nlast=1\n",
+            0,
+        ),
+        (
+            r#"f() { local i; for ((i=$(printf 1; :); i <= $1; i += (1 + 0))) do echo "$i"; done; }
+i=9; f 3 | cat; ((i++)) | cat; echo "$i"
+((i = $((i+1)) << 1)); echo "$i"
+((0)) && echo skipped; ! ((0))"#,
+            "1\n2\n3\n9\n20\n",
+            0,
+        ),
+        (
             r#"set -u; save=$IFS; echo "${#save}"; IFS=; set -- a '' 'b c'
 printf '<%s>' $* "$*" ${*^^}
 v='a b'; IFS=$save; set -- $v; echo "$#"; unset IFS; set -- $v; echo "$#""#,
@@ -694,6 +772,9 @@ fn syntax_tree_keeps_nested_compounds_and_incomplete_input() {
         "if true",
         "if true; then echo yes",
         "for x in a; do echo x",
+        "for ((i=0; i<2;",
+        "for ((;;)); do break",
+        "((x += (1+2)",
         "f() {",
         "echo $(echo x",
         "true &&",
@@ -710,6 +791,8 @@ fn syntax_tree_keeps_nested_compounds_and_incomplete_input() {
         "echo x ;;",
         "case x in a||b) echo bad;; esac",
         "for x do echo x; done",
+        "for ((i=0;i<2)); do :; done",
+        "for ((;;;)); do :; done",
         "items[0]=value",
     ] {
         assert!(parse_script(source).is_err(), "{source}");
@@ -749,6 +832,12 @@ fn errors_and_recursion_limits_keep_the_engine_alive() {
         ("[ x", 2),
         ("printf '%q' x", 2),
         ("echo $((1/0))", 2),
+        ("echo $((2**-1))", 2),
+        ("x=y; y=x; echo $((x))", 2),
+        ("((1=2))", 1),
+        ("((i/=0))", 1),
+        ("((1 ? 2))", 1),
+        ("((x=${absent_xyz:?missing})); echo unexpected", 2),
         ("x=abc; echo ${x:2:-2}", 2),
         ("key='bad name'; echo ${!key}", 2),
         ("x=abc; echo ${x:1/0}", 2),

@@ -225,6 +225,11 @@ fn window_message(hwnd: HWND, text: &str, error: bool) {
     };
 }
 
+enum CopyScope {
+    SelectionOnly,
+    SelectionOrScreen,
+}
+
 struct Tab {
     terminal: Arc<Mutex<Terminal>>,
     session: Session,
@@ -260,9 +265,10 @@ impl Tab {
         })
     }
 
-    fn copy(&mut self, write: impl FnOnce(&str) -> bool) {
+    fn copy(&mut self, scope: CopyScope, write: impl FnOnce(&str) -> bool) {
         let terminal = self.terminal.lock().unwrap();
-        if !terminal.has_selection() && self.session.has_prompt_selection() {
+        let selected = terminal.has_selection();
+        if !selected && self.session.has_prompt_selection() {
             // Let the shell copy the original input, including wrapped or offscreen text.
             let _ = self.session.write(input::key(
                 Key::Insert,
@@ -272,6 +278,9 @@ impl Tab {
                 },
                 false,
             ));
+            return;
+        }
+        if !selected && matches!(scope, CopyScope::SelectionOnly) {
             return;
         }
         let text = terminal.copy_contents();
@@ -550,7 +559,9 @@ impl State {
                     self.paste(&text);
                 }
             }
-            Action::Copy => self.current_mut().copy(|text| copy_text(hwnd, text)),
+            Action::Copy => self
+                .current_mut()
+                .copy(CopyScope::SelectionOrScreen, |text| copy_text(hwnd, text)),
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let lines = i32::from(self.size.0).saturating_sub(1);
                 self.scroll_page(if action == Action::ScrollPageUp {
@@ -1156,6 +1167,14 @@ unsafe extern "system" fn window_proc(
                 if let Some(ch) = char::from_u32(wparam as u32) {
                     (*state).send(ch.to_string().into_bytes());
                 }
+                0
+            }
+            WM_RBUTTONDOWN | WM_RBUTTONDBLCLK
+                if !state.is_null() && point(lparam).y >= (*state).layout.height =>
+            {
+                (*state)
+                    .current_mut()
+                    .copy(CopyScope::SelectionOnly, |text| copy_text(hwnd, text));
                 0
             }
             WM_MOUSEWHEEL if !state.is_null() => {

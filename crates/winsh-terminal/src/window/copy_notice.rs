@@ -103,6 +103,7 @@ impl CopyNotice {
 mod tests {
     use super::*;
     use crate::terminal::Terminal;
+    use crate::window::CopyScope;
     use std::{
         path::PathBuf,
         ptr,
@@ -120,11 +121,16 @@ mod tests {
         let tab = state.current_mut();
         let mut grid = Terminal::new(2, 12);
         grid.process(b"some text");
-        grid.select((0, 5), (0, 9));
         tab.terminal = Arc::new(Mutex::new(grid));
-        tab.copy(|_| false);
+        tab.copy(CopyScope::SelectionOnly, |_| panic!("no selection"));
+        tab.copy(CopyScope::SelectionOrScreen, |text| {
+            assert_eq!(text, "some text");
+            false
+        });
+        tab.terminal.lock().unwrap().select((0, 5), (0, 9));
+        tab.copy(CopyScope::SelectionOnly, |_| false);
         assert_eq!(tab.copy_notice.opacity, 0);
-        tab.copy(|text| {
+        tab.copy(CopyScope::SelectionOnly, |text| {
             assert_eq!(text, "text");
             true
         });

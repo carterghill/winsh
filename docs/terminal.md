@@ -89,6 +89,7 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | Drop files or folders from File Explorer | Insert their full paths at the cursor in the active tab. Each path is quoted and multiple paths are separated by spaces. Press Enter when the command is ready. |
 | Left click | Position the cursor in the current input line. Programs that request mouse input receive the click and choose where to place the cursor. |
 | Left drag | Highlight text without moving the editing cursor. While holding the button, use the wheel or Shift+PageUp/PageDown to select from the original click to the text now under the pointer. Hold the pointer above or below the text area to scroll automatically. |
+| Right-click | Copy highlighted text. With no selection, leave the clipboard unchanged. |
 | Ctrl+Shift+C | Copy the highlighted text. With no selection, copy the visible screen. A small “Copied” message appears briefly in the bottom-right corner when the copy succeeds. |
 | Mouse wheel | Scroll three lines per notch at the prompt, in terminal history, or while dragging a selection. Otherwise, programs that request mouse input, including full-screen Codex, receive the wheel events. |
 | Shift+PageUp/PageDown | Browse up to 5,000 lines of terminal scrollback. Typing returns to the live screen. |

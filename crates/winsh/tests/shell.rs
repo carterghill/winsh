@@ -1208,6 +1208,14 @@ fn windows_batch_launchers_take_precedence_over_extensionless_shims() {
 }
 
 #[test]
+fn version_builtin_matches_cli_version() {
+    let output = cli(&["-c", "version"], b"");
+    assert!(output.status.success());
+    assert_eq!(output.stdout, cli(&["--version"], b"").stdout);
+    assert_eq!(cli(&["-c", "version extra"], b"").status.code(), Some(2));
+}
+
+#[test]
 fn cli_command_mode_reports_usage_errors_and_preserves_status() {
     assert_eq!(cli(&["-c", "exit 42"], b"").status.code(), Some(42));
     for args in [vec!["-c"], vec!["--unknown"]] {

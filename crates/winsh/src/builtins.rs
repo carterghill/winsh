@@ -3,10 +3,18 @@ use std::{ffi::OsString, fs, io, path::Path};
 use crate::{Outcome, Shell, ShellIo, platform};
 
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
-    ["cd", "pwd", "exit", "alias", "unalias", "winsh_prompt_info"]
-        .into_iter()
-        .chain(crate::jobs::BUILTINS.iter().copied())
-        .chain(crate::language_builtins::NAMES.iter().copied())
+    [
+        "cd",
+        "pwd",
+        "exit",
+        "alias",
+        "unalias",
+        "version",
+        "winsh_prompt_info",
+    ]
+    .into_iter()
+    .chain(crate::jobs::BUILTINS.iter().copied())
+    .chain(crate::language_builtins::NAMES.iter().copied())
 }
 
 pub(crate) fn recognizes(name: &std::ffi::OsStr) -> bool {
@@ -24,6 +32,13 @@ pub(crate) fn dispatch(
         Some("pwd") => pwd(shell, args, io)?,
         Some("cd") => cd(shell, args, io)?,
         Some("exit") => exit(shell, args, io)?,
+        Some("version") => {
+            if !args.is_empty() {
+                return fail(io, "version", "expected no arguments", 2).map(Some);
+            }
+            io.out(format_args!("winsh {}\n", env!("CARGO_PKG_VERSION")))?;
+            Outcome::Continue(0)
+        }
         Some("winsh_prompt_info") => {
             if !args.is_empty() {
                 return fail(io, "winsh_prompt_info", "expected no arguments", 2).map(Some);

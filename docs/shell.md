@@ -720,6 +720,7 @@ membership. Extended glob patterns such as `@(one|two)` are outside this subset.
 
 | Additional built-in | Supported behavior |
 | --- | --- |
+| `version` | Print the current winsh version, matching `winsh --version`. |
 | `:` / `true` / `false` | Return success, success, or failure. |
 | `echo [-n] [words...]` | Join words with spaces; `-n` suppresses the newline. Use printf for escapes. |
 | `printf format [values...]` | Repeats the format over the supplied values. Supports `%s`, `%b`, `%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%%`, and basic backslash escapes including `\n`, `\t`, and `\\`. Numeric operands accept an optional sign and decimal, leading-zero octal, or `0x` hexadecimal notation. Width/precision and other formats are unsupported. |

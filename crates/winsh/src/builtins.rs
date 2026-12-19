@@ -9,6 +9,8 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
         "exit",
         "alias",
         "unalias",
+        #[cfg(windows)]
+        "update",
         "version",
         "winsh_prompt_info",
     ]
@@ -32,6 +34,8 @@ pub(crate) fn dispatch(
         Some("pwd") => pwd(shell, args, io)?,
         Some("cd") => cd(shell, args, io)?,
         Some("exit") => exit(shell, args, io)?,
+        #[cfg(windows)]
+        Some("update") => Outcome::Continue(crate::update::run(args, io)?),
         Some("version") => {
             if !args.is_empty() {
                 return fail(io, "version", "expected no arguments", 2).map(Some);

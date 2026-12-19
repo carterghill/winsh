@@ -61,6 +61,24 @@ The input loop accepts UTF-8 redirected source and normalizes CRLF to LF.
 Interactive Windows input is decoded from the console's UTF-16. Command strings
 passed through `-c` are preserved as supplied.
 
+## Updating Winsh
+
+Run `update` in a Windows winsh prompt. It checks the 100 most recent
+[GitHub releases](https://github.com/carterghill/winsh/releases) using
+Windows' `curl.exe` and offers the highest stable version newer than the
+one shown by `version`. It shows the release description when available.
+An AMD64 build always requests the AMD64 installer,
+even when running under emulation on ARM64. An ARM64 build requests ARM64.
+
+Type `y` or `yes` to download the installer. Press Enter to decline.
+Winsh checks the file size and SHA-256 digest against GitHub's release
+metadata before starting Setup. Save your work and close all Winsh windows
+before continuing in Setup, then reopen Winsh and run `version`.
+
+Redirecting input or output makes `update` check only. The command returns
+0 when the check succeeds, you decline, or Setup starts. A failed check,
+download, verification, or launch returns 1. Invalid arguments return 2.
+
 ## Installing Windows packages
 
 Use `pkg install python3` in a Windows winsh prompt or script. Winsh uses

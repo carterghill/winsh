@@ -1215,6 +1215,19 @@ fn version_builtin_matches_cli_version() {
     assert_eq!(cli(&["-c", "version extra"], b"").status.code(), Some(2));
 }
 
+#[cfg(windows)]
+#[test]
+fn update_builtin_has_offline_help_and_rejects_extra_arguments() {
+    let output = cli(&["-c", "command -v update; update --help"], b"");
+    assert!(output.status.success());
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .starts_with("update\nUsage: update")
+    );
+    assert_eq!(cli(&["-c", "update --yes"], b"").status.code(), Some(2));
+}
+
 #[test]
 fn cli_command_mode_reports_usage_errors_and_preserves_status() {
     assert_eq!(cli(&["-c", "exit 42"], b"").status.code(), Some(42));

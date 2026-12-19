@@ -19,6 +19,8 @@ mod redirect;
 mod shell;
 mod streams;
 mod traps;
+#[cfg(windows)]
+mod update;
 mod utilities;
 
 pub use completion::CompletionContext;

@@ -130,6 +130,9 @@ protocol replies share an input worker; the output worker parses directly into
 the screen model. ConPTY control and shutdown run independently of the window.
 Closing a session terminates its shell and descendants through a job object,
 and drains output while releasing ConPTY to avoid pipe deadlocks.
+The [Winsh update installer](shell.md#updating-winsh) explicitly starts
+outside the session job so it can replace both executables after you close
+the terminal.
 
 ## Keyboard shortcuts
 

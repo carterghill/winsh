@@ -51,6 +51,10 @@ Use forward slashes in paths, or single-quote Windows paths containing
 backslashes: `cd 'C:\Program Files'`. Native programs on PATH run by name;
 use `./program.exe` for a program in the current directory.
 
+Run `version` to see your Winsh version. On Windows, run `update` to check
+GitHub for a newer stable release. Winsh asks before downloading and
+starting the matching AMD64 or ARM64 installer. [Updating Winsh](docs/shell.md#updating-winsh)
+
 On Windows, install Python 3 from the winsh prompt using WinGet, the package
 manager that ships with App Installer.
 

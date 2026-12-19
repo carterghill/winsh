@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate release commit
+        run: |
+          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($metadata.packages | Where-Object name -eq 'winsh').version
+          if (!$version -or (git log -1 --format=%s) -cne "Release v$version") {
+            throw 'Expected a version commit from npm run release.'
+          }
+          if (!(git log -1 --format=%b)) { throw 'Missing release description.' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Install Inno Setup
+        run: choco install innosetup --version=6.5.4 -y
+      - name: Install Rust targets
+        run: rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+      - name: Build AMD64 and ARM64 installers
+        run: npm run build
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git log -1 --format=%b | gh release create "v$env:VERSION" `
+            --target $env:GITHUB_SHA --title "Winsh v$env:VERSION" --notes-file - `
+            "dist/winsh-$env:VERSION-amd64-setup.exe" `
+            "dist/winsh-$env:VERSION-arm64-setup.exe"

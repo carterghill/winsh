@@ -208,6 +208,24 @@ The build writes `dist/winsh-<version>-amd64-setup.exe` and
 Each installer places the matching shell and terminal executables in
 `%LOCALAPPDATA%\Programs\winsh` by default and adds a winsh Start menu shortcut.
 
+To publish a GitHub release, start with a clean working tree on `main`.
+While the repository's default branch is `master` and `main` does not exist,
+run the command from `master` instead.
+
+~~~powershell
+npm run release
+~~~
+
+Enter a higher `X.Y.Z` version and a one-line release description. Submitting
+the description commits the Cargo version and lockfile, switches to `release`
+(creating it on the first run), and pushes both branches to `origin` together,
+including any unpushed commits. The script then switches back to your starting
+branch. It requires push access to both branches and never force-pushes.
+
+The [Release workflow](.github/workflows/release.yml) builds both installers
+on Windows and publishes them on GitHub under `vX.Y.Z`, using the commit body
+as the release description. Check GitHub Actions for the result.
+
 Before committing changes:
 
 ~~~powershell

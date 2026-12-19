@@ -45,7 +45,7 @@ pub fn read_line_unbuffered(input: &mut File, line: &mut String) -> io::Result<u
 }
 
 #[cfg(windows)]
-pub use windows::{Handler, advertise_selection, read_line, report_directory};
+pub use windows::{Handler, advertise_selection, notify_copy, read_line, report_directory};
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -54,7 +54,7 @@ mod windows {
         io::{self, Write},
         os::windows::{
             ffi::OsStrExt,
-            io::{FromRawHandle, OwnedHandle},
+            io::{AsRawHandle, FromRawHandle, OwnedHandle},
         },
         path::Path,
     };
@@ -67,9 +67,9 @@ mod windows {
         },
     };
 
-    pub fn advertise_selection() -> Option<OwnedHandle> {
+    fn terminal_event(suffix: &str) -> Option<OwnedHandle> {
         let mut name = std::env::var_os("WINSH_TERMINAL_STOP_EVENT")?;
-        name.push("-selection");
+        name.push(suffix);
         let wide: Vec<_> = name.encode_wide().chain([0]).collect();
         // SAFETY: the name is NUL terminated. The caller owns the resulting handle.
         let raw = unsafe {
@@ -81,6 +81,17 @@ mod windows {
             )
         };
         (!raw.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(raw) })
+    }
+
+    pub fn advertise_selection() -> Option<OwnedHandle> {
+        terminal_event("-selection")
+    }
+
+    pub fn notify_copy() {
+        if let Some(event) = terminal_event("-copied") {
+            // SAFETY: the named event stays open for the duration of SetEvent.
+            unsafe { windows_sys::Win32::System::Threading::SetEvent(event.as_raw_handle()) };
+        }
     }
 
     pub fn report_directory(cwd: &Path) {

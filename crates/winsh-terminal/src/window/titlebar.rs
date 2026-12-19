@@ -9,7 +9,7 @@ const BAR: u32 = rgb(31, 35, 43);
 const EDGE: u32 = rgb(52, 58, 69);
 const HOVER: u32 = rgb(47, 53, 64);
 const MUTED: u32 = rgb(168, 176, 190);
-const ACCENT: u32 = rgb(125, 211, 196);
+pub(super) const ACCENT: u32 = rgb(125, 211, 196);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Control {
@@ -333,7 +333,7 @@ impl Layout {
     }
 }
 
-fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+pub(super) fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
     RECT {
         left,
         top,
@@ -342,7 +342,14 @@ fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
     }
 }
 
-fn draw_text(dc: HDC, font: HFONT, text: &str, mut r: RECT, color: u32, flags: DRAW_TEXT_FORMAT) {
+pub(super) fn draw_text(
+    dc: HDC,
+    font: HFONT,
+    text: &str,
+    mut r: RECT,
+    color: u32,
+    flags: DRAW_TEXT_FORMAT,
+) {
     if r.right <= r.left {
         return;
     }

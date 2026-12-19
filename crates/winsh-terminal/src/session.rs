@@ -31,7 +31,7 @@ use windows_sys::Win32::{
         },
         Pipes::CreatePipe,
         Threading::{
-            CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+            CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateEventW, CreateProcessW,
             DeleteProcThreadAttributeList, EVENT_MODIFY_STATE, EXTENDED_STARTUPINFO_PRESENT,
             GetExitCodeProcess, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
             OpenEventW, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, ResumeThread,
@@ -58,6 +58,7 @@ pub struct Session {
     pub(crate) initial_directory: PathBuf,
     stop_event: Vec<u16>,
     selection_event: Vec<u16>,
+    copied_event: Option<OwnedHandle>,
     input: mpsc::Sender<Vec<u8>>,
     control: mpsc::Sender<Control>,
     events: mpsc::Receiver<Event>,
@@ -98,6 +99,12 @@ impl Session {
         );
         let stop_event = wide(OsStr::new(&name))?;
         let selection_event = wide(OsStr::new(&format!("{name}-selection")))?;
+        // The shell writes prompt selections to the clipboard itself. Keep its
+        // acknowledgement alive even if the user immediately clears the selection.
+        let copied_name = wide(OsStr::new(&format!("{name}-copied")))?;
+        // SAFETY: the name is terminated. Own the auto-reset event only on success.
+        let raw = unsafe { CreateEventW(ptr::null(), 0, 0, copied_name.as_ptr()) };
+        let copied_event = (!raw.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(raw) });
         let mut resources = Resources::create(program, arguments, rows, columns, &name, directory)?;
         let mut output = resources.console.output.take().expect("new output pipe");
         let (input, writes) = mpsc::channel::<Vec<u8>>();
@@ -202,6 +209,7 @@ impl Session {
             initial_directory: directory.to_owned(),
             stop_event,
             selection_event,
+            copied_event,
             input,
             control,
             events,
@@ -248,6 +256,13 @@ impl Session {
         }
         drop(unsafe { OwnedHandle::from_raw_handle(raw) });
         true
+    }
+
+    pub(crate) fn take_prompt_copy(&self) -> bool {
+        self.copied_event.as_ref().is_some_and(|event| {
+            // SAFETY: the event is live and the zero timeout never blocks the UI.
+            unsafe { WaitForSingleObject(event.as_raw_handle(), 0) == WAIT_OBJECT_0 }
+        })
     }
 
     pub fn resize(&self, rows: u16, columns: u16) {

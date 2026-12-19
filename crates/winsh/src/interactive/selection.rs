@@ -124,7 +124,9 @@ impl ConditionalEventHandler for InputSelection {
             (KeyCode::Esc, Modifiers::NONE) => return Some(Cmd::Repaint),
             #[cfg(windows)]
             (KeyCode::Insert, Modifiers::CTRL) => {
-                let _ = clipboard_win::set_clipboard_string(&ctx.line()[range]);
+                if clipboard_win::set_clipboard_string(&ctx.line()[range]).is_ok() {
+                    crate::console::notify_copy();
+                }
                 selection.anchor = Some(anchor);
                 selection.extending = true;
                 return Some(Cmd::Noop);

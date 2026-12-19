@@ -41,6 +41,7 @@ use crate::{
     terminal::Terminal,
 };
 
+mod copy_notice;
 mod file_drop;
 mod fonts;
 mod keyboard;
@@ -48,6 +49,7 @@ mod keymap;
 mod mouse;
 mod settings;
 mod titlebar;
+use copy_notice::CopyNotice;
 use fonts::{Fonts, Symbols};
 use keyboard::KeyboardState;
 use keymap::{Action, Keymap};
@@ -229,6 +231,7 @@ struct Tab {
     title: String,
     text: TextInput,
     wheel: i32,
+    copy_notice: CopyNotice,
 }
 
 impl Tab {
@@ -253,7 +256,29 @@ impl Tab {
             session,
             text: TextInput::default(),
             wheel: 0,
+            copy_notice: CopyNotice::default(),
         })
+    }
+
+    fn copy(&mut self, write: impl FnOnce(&str) -> bool) {
+        let terminal = self.terminal.lock().unwrap();
+        if !terminal.has_selection() && self.session.has_prompt_selection() {
+            // Let the shell copy the original input, including wrapped or offscreen text.
+            let _ = self.session.write(input::key(
+                Key::Insert,
+                Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+                false,
+            ));
+            return;
+        }
+        let text = terminal.copy_contents();
+        drop(terminal);
+        if write(&text) {
+            self.copy_notice.show(Instant::now());
+        }
     }
 }
 
@@ -525,23 +550,7 @@ impl State {
                     self.paste(&text);
                 }
             }
-            Action::Copy => {
-                let tab = self.current();
-                let terminal = tab.terminal.lock().unwrap();
-                if !terminal.has_selection() && tab.session.has_prompt_selection() {
-                    // Let the shell copy the original input, including wrapped or offscreen text.
-                    let _ = tab.session.write(input::key(
-                        Key::Insert,
-                        Modifiers {
-                            control: true,
-                            ..Modifiers::default()
-                        },
-                        false,
-                    ));
-                } else {
-                    copy_text(hwnd, &terminal.copy_contents());
-                }
-            }
+            Action::Copy => self.current_mut().copy(|text| copy_text(hwnd, text)),
             Action::ScrollPageUp | Action::ScrollPageDown => {
                 let lines = i32::from(self.size.0).saturating_sub(1);
                 self.scroll_page(if action == Action::ScrollPageUp {
@@ -593,7 +602,8 @@ impl State {
     }
 
     fn tick(&mut self) -> bool {
-        self.tick_drag_scroll(Instant::now());
+        let now = Instant::now();
+        self.tick_drag_scroll(now);
         if let Some(update) = self.keymap_file.as_mut().and_then(ConfigFile::poll) {
             match update {
                 Ok(map) => self.keymap = map,
@@ -627,6 +637,11 @@ impl State {
                 redraw = true;
                 continue;
             }
+            if tab.session.take_prompt_copy() {
+                tab.copy_notice.show(now);
+                redraw |= index == self.active;
+            }
+            redraw |= tab.copy_notice.advance(now) && index == self.active;
             let mut terminal = tab.terminal.lock().unwrap();
             if index == self.active {
                 redraw |= terminal.take_dirty();
@@ -720,6 +735,7 @@ impl State {
                 }
                 if dirty.bottom > self.layout.height {
                     self.paint_terminal(memory);
+                    self.current().copy_notice.paint(memory, self);
                 }
             }
             BitBlt(
@@ -1287,29 +1303,31 @@ fn clipboard_text(hwnd: HWND) -> Option<String> {
     }
 }
 
-fn copy_text(hwnd: HWND, text: &str) {
+fn copy_text(hwnd: HWND, text: &str) -> bool {
     let units = wide(&text.replace('\n', "\r\n"));
     // SAFETY: allocate and initialize clipboard-owned movable memory. Ownership
     // transfers only if SetClipboardData succeeds; otherwise free it here.
     unsafe {
         if OpenClipboard(hwnd) == 0 {
-            return;
+            return false;
         }
         let _clipboard = Clipboard;
         let handle = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2);
         if handle.is_null() {
-            return;
+            return false;
         }
         let pointer = GlobalLock(handle) as *mut u16;
         if pointer.is_null() {
             GlobalFree(handle);
-            return;
+            return false;
         }
         ptr::copy_nonoverlapping(units.as_ptr(), pointer, units.len());
         GlobalUnlock(handle);
         if EmptyClipboard() == 0 || SetClipboardData(CF_UNICODETEXT, handle).is_null() {
             GlobalFree(handle);
+            return false;
         }
+        true
     }
 }
 

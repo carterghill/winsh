@@ -8,13 +8,17 @@ function git(...args) {
     }).trim();
 }
 
-function higherVersion(next, current) {
-    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(next)) return false;
+function validateVersion(next, current) {
     const parts = next.split('.').map(Number);
-    if (!parts.every(Number.isSafeInteger)) return false;
+    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(next) ||
+        !parts.every(Number.isSafeInteger)) {
+        throw new Error('Enter a version in X.Y.Z format.');
+    }
     const previous = current.split('.').map(Number);
     const index = parts.findIndex((part, i) => part !== previous[i]);
-    return index !== -1 && parts[index] > previous[index];
+    if (index === -1 || parts[index] < previous[index]) {
+        console.warn(`Warning: ${next} is equal to or lower than the current version (${current}).`);
+    }
 }
 
 async function prompt(current) {
@@ -27,10 +31,8 @@ async function prompt(current) {
         return value.trim();
     }
     try {
-        const version = await ask(`New version (higher than ${current}, X.Y.Z): `);
-        if (!higherVersion(version, current)) {
-            throw new Error(`Enter a version in X.Y.Z format higher than ${current}.`);
-        }
+        const version = await ask(`Release version (X.Y.Z, current ${current}): `);
+        validateVersion(version, current);
         const notes = await ask('Release description: ');
         if (!notes) throw new Error('A release description is required.');
         return { version, notes };
@@ -58,7 +60,7 @@ async function release() {
     const versionLine = /^(\[workspace\.package\]\s+version = ")(\d+\.\d+\.\d+)"/m;
     const current = manifest.match(versionLine)?.[2];
     if (!current) throw new Error('Cannot find the Cargo workspace version.');
-    console.log(`This will commit the new version and push ${branch} and release to origin.`);
+    console.log(`This will create a release commit and push ${branch} and release to origin.`);
     const { version, notes } = await prompt(current);
 
     if (git('tag', '--list', `v${version}`)) throw new Error(`Tag v${version} already exists.`);
@@ -66,9 +68,15 @@ async function release() {
         throw new Error('The branch or working tree changed while prompting. Run again.');
     }
 
-    writeFileSync('Cargo.toml', manifest.replace(versionLine, (_, prefix) => `${prefix}${version}"`));
-    execFileSync('cargo', ['update', '-p', 'winsh', '-p', 'winsh-terminal'], { stdio: 'inherit' });
-    git('commit', '-m', `Release v${version}`, '-m', notes, '--', 'Cargo.toml', 'Cargo.lock');
+    const commit = ['commit', '-m', `Release v${version}`, '-m', notes];
+    if (version === current) {
+        // A retry needs a new push to trigger the workflow.
+        git(...commit, '--allow-empty');
+    } else {
+        writeFileSync('Cargo.toml', manifest.replace(versionLine, (_, prefix) => `${prefix}${version}"`));
+        execFileSync('cargo', ['update', '-p', 'winsh', '-p', 'winsh-terminal'], { stdio: 'inherit' });
+        git(...commit, '--', 'Cargo.toml', 'Cargo.lock');
+    }
 
     if (git('branch', '--list', 'release')) git('switch', 'release');
     else git('switch', '-c', 'release');

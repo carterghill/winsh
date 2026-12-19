@@ -220,11 +220,15 @@ run the command from `master` instead.
 npm run release
 ~~~
 
-Enter a higher `X.Y.Z` version and a one-line release description. Submitting
-the description commits the Cargo version and lockfile, switches to `release`
-(creating it on the first run), and pushes both branches to `origin` together,
-including any unpushed commits. The script then switches back to your starting
-branch. It requires push access to both branches and never force-pushes.
+Enter an `X.Y.Z` version and a one-line release description. The script warns
+if the version is equal to or lower than the current version. To retry a failed
+release, enter the same version. An existing `vX.Y.Z` tag blocks the release.
+
+Submitting the description commits the Cargo version and lockfile, or creates
+an empty commit for a same-version retry. The script switches to `release`
+(creating it on the first run) and pushes both branches to `origin` together,
+including any unpushed commits. It then switches back to your starting branch.
+It requires push access to both branches and never force-pushes.
 
 The [Release workflow](.github/workflows/release.yml) builds both installers
 on Windows and publishes them on GitHub under `vX.Y.Z`, using the commit body

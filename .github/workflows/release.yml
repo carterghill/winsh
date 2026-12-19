@@ -24,7 +24,7 @@ jobs:
           if (!(git log -1 --format=%b)) { throw 'Missing release description.' }
           "VERSION=$version" >> $env:GITHUB_ENV
       - name: Install Inno Setup
-        run: choco install innosetup --version=6.5.4 -y
+        run: choco install innosetup -y
       - name: Install Rust targets
         run: rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
       - name: Build AMD64 and ARM64 installers

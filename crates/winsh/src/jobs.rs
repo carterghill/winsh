@@ -247,6 +247,7 @@ struct Request {
     task: Task,
     input: Input,
     variables: BTreeMap<String, OsString>,
+    rematch: Vec<OsString>,
     unassigned_exports: Vec<OsString>,
     options: crate::shell::ShellOptions,
     ignore_errexit: bool,
@@ -355,6 +356,7 @@ impl Shell {
             }
         }
         self.variables = request.variables;
+        self.rematch = request.rematch;
         self.unassigned_exports = request.unassigned_exports;
         self.options = request.options;
         self.ignore_errexit = request.ignore_errexit;
@@ -574,6 +576,11 @@ impl Shell {
                 BTreeMap::new()
             },
             args: self.positional.clone(),
+            rematch: if shell_task {
+                self.rematch.clone()
+            } else {
+                Vec::new()
+            },
             unassigned_exports: self.unassigned_exports.clone(),
             options: self.options,
             ignore_errexit: self.ignore_errexit,

@@ -60,6 +60,7 @@ pub struct Command {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum CommandKind {
     Simple(SimpleCommand),
+    Conditional(Condition),
     Arithmetic(Word),
     ArithmeticFor {
         init: Word,
@@ -93,6 +94,16 @@ pub enum CommandKind {
         name: String,
         body: Box<Command>,
     },
+}
+
+/// Operands retain their quoting until the selected branch is evaluated.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum Condition {
+    And(Vec<Condition>),
+    Or(Vec<Condition>),
+    Not(Box<Condition>),
+    Unary { op: String, word: Word },
+    Binary { left: Word, op: String, right: Word },
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]

@@ -1,4 +1,6 @@
 use super::*;
+#[path = "conditional_parser.rs"]
+mod conditional;
 use crate::syntax::{
     AndOr, CaseArm, CaseTerminator, Command, CommandKind, ListOperator, Script, ScriptPipeline,
 };
@@ -408,6 +410,10 @@ impl Parser<'_> {
                 body,
                 subshell: false,
             }
+        } else if self.take_keyword("[[") {
+            let condition = self.condition(0)?;
+            self.expect_keyword("]]")?;
+            CommandKind::Conditional(condition)
         } else if let Some(word) = self.arithmetic_command()? {
             CommandKind::Arithmetic(word)
         } else if self.peek() == Some('(') {
@@ -433,7 +439,7 @@ impl Parser<'_> {
                     ));
                 }
             }
-            for unsupported in ["select", "function", "coproc", "[[", "time"] {
+            for unsupported in ["select", "function", "coproc", "time"] {
                 if self.keyword(unsupported) {
                     return Err(self.error(
                         ParseErrorKind::UnsupportedSyntax(unsupported),

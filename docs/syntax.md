@@ -14,6 +14,7 @@ Script
         SimpleCommand        words and ordered redirections
         Group                { list; } or (list)
         If                   condition/body pairs and optional else
+        Conditional          [[ ... ]] tests, negation, AND and OR
         Case                 subject, pattern alternatives, bodies, and terminators
         Arithmetic           (( expression )) with deferred expansions
         ArithmeticFor        initialization, condition, update and body
@@ -32,6 +33,12 @@ stores three such words and a body script. Only top-level semicolons separate
 the clauses in `for ((init; condition; update))`. Parentheses, quoted text and
 substitutions inside a clause keep their own delimiters. The evaluator expands
 each clause when it runs, so the condition and update can see changes in the body.
+
+Inside `[[ ... ]]`, `<` and `>` compare strings. The parser stores each
+operand as a `Word` and groups logical tests by precedence. In the pattern
+after `=~`, parentheses and `|` can express capture groups and alternatives.
+The evaluator expands only the operands it reaches and compiles a regex
+after expanding its pattern. See [extended conditionals](shell.md#extended-conditionals).
 
 The earlier APIs remain available:
 
@@ -108,7 +115,7 @@ pipelines. The next command can begin on the same line. Quoting or escaping
 their usual meanings.
 
 Here-strings, process substitution, `select`,
-`[[ ... ]]`, `function` spelling, arrays, brace expansion, backticks, ANSI-C
+`function` spelling, general arrays, brace expansion, backticks, ANSI-C
 quoting, and descriptors above 2 are outside the current grammar. Unsupported
 features report errors where recognized; this remains a Bash subset.
 

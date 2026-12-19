@@ -123,7 +123,7 @@ impl Documents {
         self.attach(&mut command.redirections);
         match &mut command.kind {
             CommandKind::Simple(simple) => self.attach(&mut simple.redirections),
-            CommandKind::Arithmetic(_) => {}
+            CommandKind::Arithmetic(_) | CommandKind::Conditional(_) => {}
             CommandKind::Group { body, .. }
             | CommandKind::For { body, .. }
             | CommandKind::ArithmeticFor { body, .. } => self.attach_script(body),

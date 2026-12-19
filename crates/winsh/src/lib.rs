@@ -6,6 +6,7 @@ mod aliases;
 mod arithmetic;
 mod builtins;
 mod completion;
+mod conditional;
 mod controls;
 mod exec;
 mod expand;

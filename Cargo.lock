@@ -1013,6 +1013,8 @@ dependencies = [
  "embed-resource",
  "libc",
  "regex",
+ "regex-automata",
+ "regex-syntax",
  "rustix",
  "rustyline",
  "same-file",

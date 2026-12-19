@@ -724,6 +724,7 @@ done
 | Pathname patterns | Unquoted `*`, `?`, and bracket/range/negated classes. Matches are sorted, exclude leading-dot names unless explicitly requested, and leave unmatched patterns literal. Use slash path separators. |
 | Lists | Newlines, `;`, `&&`, `||`, and pipeline negation `!`. AND/OR lists evaluate left to right and skip expansions in commands they skip. |
 | Branches | `if commands; then commands; elif commands; then commands; else commands; fi`. |
+| Extended conditionals | `[[ ... ]]` supports [logical tests, pattern matching and regex captures](#extended-conditionals). |
 | Pattern matching | `case word in pattern) commands ;; esac`. Alternatives use `|`. Patterns support `*`, `?`, and bracket classes/ranges, and can match slashes and leading dots. Quoting makes pattern characters literal. |
 | Loops | `for name in words; do commands; done`, `for name; do commands; done` over positional arguments, `for ((init; condition; update)); do commands; done`, and `while` / `until commands; do commands; done`. |
 | Loop control | `break [positive-count]`, `continue [positive-count]`; counts can unwind nested loops. |
@@ -774,6 +775,48 @@ dependency. Windows exported names are case-insensitive, while unexported scalar
 names are case-sensitive. Native exit codes retain 32 bits. Filename matches use
 case-sensitive pattern comparisons and Rust string ordering, rather than Bash
 locale collation. These differences can affect cross-platform scripts.
+
+### Extended conditionals
+
+~~~sh
+file='release builds/winsh-1.2.3.zip'
+version='-([0-9]+)\.([0-9]+)\.([0-9]+)\.zip$'
+if [[ $file == *.zip && $file =~ $version ]]; then
+    echo "Major version ${BASH_REMATCH[1]}"   # Major version 1
+fi
+~~~
+
+Inside `[[ ... ]]`, expanded words stay together even when they contain
+spaces or wildcards. Use parentheses to group tests. Negation (`!`) binds
+more tightly than `&&`, which binds more tightly than `||`. The shell skips
+expansion of unused branches.
+
+- A single word tests for a nonempty string. Use `-z` for an empty string,
+  `-n` for a nonempty one, and `-v name` to check whether a variable is set.
+  `-o` checks `errexit`, `nounset` or `pipefail`.
+- The [file tests](#file-tests-and-field-splitting) work here too. Use
+  `-nt` and `-ot` to compare modification times, or `-ef` for file identity.
+  The numeric comparisons `-eq`, `-ne`, `-lt`, `-le`, `-gt` and `-ge`
+  evaluate arithmetic operands. Unquoted `<` and `>` compare strings.
+- `=`, `==` and `!=` match the entire left string against a shell pattern.
+  For example, `[[ $file == *.zip ]]` checks a suffix while
+  `[[ $file == "*.zip" ]]` checks for the literal string `*.zip`.
+- `=~` searches for a regex match anywhere in the string. Use `^` and `$`
+  to anchor it. Quote individual pieces for literal matching. In the example,
+  `$version` is unquoted so the regex operators remain active.
+
+A match returns 0 and sets `$BASH_REMATCH` and `${BASH_REMATCH[0]}` to
+the matched text. Numbered groups start at 1. Unmatched optional groups
+contain empty strings. Use `"${BASH_REMATCH[@]}"` to pass all the entries
+and `${#BASH_REMATCH[@]}` to count them. A failed match returns 1 and
+clears the captures. Invalid patterns return 2 and preserve prior captures.
+
+Winsh uses Rust's regex engine with leftmost-longest matching. Common extended
+regular expressions work, including POSIX classes such as `[[:digit:]]`.
+Backreferences and lookaround are unsupported. Escape extensions, locale
+rules and capture choices for ambiguous nested groups can differ from Bash.
+Regex compilation and capture storage are bounded. Capture indexing supports
+literal nonnegative numbers, with general arrays planned for phase 14.
 
 ### Arithmetic and C-style loops
 
@@ -911,7 +954,7 @@ Bash `exec` flags and the `DEBUG` and `RETURN` trap events are outside this subs
 ## Current limits
 
 This is not a full Bash implementation. Arrays, associative arrays,
-`select`, `[[ ... ]]`, brace expansion, ANSI-C quoting, and backticks
+`select`, brace expansion, ANSI-C quoting, and backticks
 remain pending. The `function name` spelling is unsupported; use `name() { ...; }`.
 Advanced quoting within parameter default words is not fully Bash-compatible.
 `return` accepts a nonnegative status. Additional shell options, `shopt`,

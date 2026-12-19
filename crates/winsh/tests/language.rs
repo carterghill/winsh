@@ -14,6 +14,66 @@ fn run(source: &str) -> Output {
 fn cases() -> Vec<(&'static str, &'static str, i32)> {
     vec![
         (
+            r#"[[ abc =~ (a|ab)(b?) ]] && printf '<%s>' "${BASH_REMATCH[@]}"
+[[ 'two words' =~ ^(two words)$ ]] && echo "${BASH_REMATCH[1]}"
+[[ 1/0 -eq 1 || ok ]] 2>/dev/null && echo recovered
+set -u; [[ -o nounset && ! -o errexit &&
+    -f Cargo.toml && Cargo.toml -ef ./Cargo.toml &&
+    Cargo.toml -nt winsh_absent_file && winsh_absent_file -ot Cargo.toml ]] && echo files"#,
+            "<ab><ab><>two words\nrecovered\nfiles\n",
+            0,
+        ),
+        (
+            r#"file='my dir/build.sh'; pattern='*.sh'; prefix='my dir/'
+[[ $file == $pattern && $file != "$pattern" && $file = "$prefix"* ]] && echo glob
+[[ 'a*b' == a\*b && 'abc' != 'a*' && abc == a[[:alpha:]]? ]] && echo literal
+[[ abc < b && z > abc && -n $file && -z '' ]] && echo string
+[[ -d . && -r . && ! -L . && -v file && ! -v missing_xyz ]] && echo file"#,
+            "glob\nliteral\nstring\nfile\n",
+            0,
+        ),
+        (
+            r#"set -eu; n=0
+[[ 1 || '' && $absent ]] && echo precedence
+[[ ! ( '' || '' ) && ( 2+3 -eq 5 || $((++n)) ) ]] && echo grouped
+if [[ '' && $((++n)) ]]; then echo bad; fi
+[[ n -lt 1 && n+3 -ge 3 && 3 -ne 4 && 4 -gt 3 && 2 -le 2 ]] && echo "$n"
+[[ '' ]]; echo unreachable"#,
+            "precedence\ngrouped\n0\n",
+            1,
+        ),
+        (
+            r#"v='build v12.345!'
+if [[ $v =~ (v|r)([[:digit:]]{1,2})\.([0-9]+) && ${BASH_REMATCH[1]} == v ]]; then
+    echo "$BASH_REMATCH:${#BASH_REMATCH[@]}:${BASH_REMATCH[2]}:${BASH_REMATCH[3]}"
+fi
+[[ abc =~ ^(a|ab) ]] && printf '<%s>' "${BASH_REMATCH[@]}"
+[[ abc =~ ^z ]] || echo ":${#BASH_REMATCH[@]}:${BASH_REMATCH[0]-none}""#,
+            "v12.345:4:12:345\n<ab><ab>:0:none\n",
+            0,
+        ),
+        (
+            r#"s='a.b 42'; p='a.b'; re='^a[.]b[[:space:]]+([0-9]+)$'
+[[ $s =~ $re ]] && echo "${BASH_REMATCH[1]}"
+[[ $s =~ "$re" ]] || echo literal
+[[ $s =~ ^"$p"\ ([0-9]+)$ ]] && echo "${BASH_REMATCH[1]}"
+[[ axb =~ "$p" ]] || echo escaped
+[[ axb =~ $p ]] && echo active
+[[ a =~ (a)(b)? ]] && echo "${#BASH_REMATCH[*]}:<${BASH_REMATCH[2]-absent}>"
+bad='['; [[ a =~ $bad ]] 2>/dev/null; echo "$?:$BASH_REMATCH""#,
+            "42\nliteral\n42\nescaped\nactive\n3:<>\n2:a\n",
+            0,
+        ),
+        (
+            r#"command -v '[[' ']]'
+trap 'echo error:$?' ERR; [[ a == b ]]; echo "$?"
+[[ x =~ (x) ]]; ( [[ y =~ (y) ]] ); echo "${BASH_REMATCH[1]}"
+f(){ [[ $1 =~ ^(foo|bar)$ ]]; }; f bar && echo "${BASH_REMATCH[1]}"
+[[ $BASH_REMATCH == bar ]] & wait"#,
+            "[[\n]]\nerror:1\n1\nx\nbar\n",
+            0,
+        ),
+        (
             r#"s=abcdef; i=0; echo "${s:(i == 0 ? 1 : 2):3}:${s:i++:2}:$i"
 ((echo inner); echo outer)
 ((1/0)) 2>/dev/null || echo caught
@@ -773,6 +833,8 @@ fn syntax_tree_keeps_nested_compounds_and_incomplete_input() {
         "if true; then echo yes",
         "for x in a; do echo x",
         "for ((i=0; i<2;",
+        "[[ $x == foo",
+        "[[ ( -n $x &&",
         "for ((;;)); do break",
         "((x += (1+2)",
         "f() {",
@@ -791,6 +853,11 @@ fn syntax_tree_keeps_nested_compounds_and_incomplete_input() {
         "echo x ;;",
         "case x in a||b) echo bad;; esac",
         "for x do echo x; done",
+        "[[ ]]",
+        "[[ a == ]]",
+        "[[ a b c ]]",
+        "[[ ( a || b ]]",
+        "[[ a && ]]",
         "for ((i=0;i<2)); do :; done",
         "for ((;;;)); do :; done",
         "items[0]=value",
@@ -835,6 +902,7 @@ fn errors_and_recursion_limits_keep_the_engine_alive() {
         ("echo $((2**-1))", 2),
         ("x=y; y=x; echo $((x))", 2),
         ("((1=2))", 1),
+        ("bad='['; [[ x =~ $bad ]]", 2),
         ("((i/=0))", 1),
         ("((1 ? 2))", 1),
         ("((x=${absent_xyz:?missing})); echo unexpected", 2),

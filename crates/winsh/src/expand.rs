@@ -66,6 +66,7 @@ struct Field {
 }
 struct Builder {
     fields: Vec<Field>,
+    regex: bool,
     // A following expansion can supply the non-whitespace part of a separator.
     whitespace_boundary: bool,
     split: bool,
@@ -84,6 +85,7 @@ impl Builder {
     fn new(split: bool) -> Self {
         Self {
             fields: vec![Field::default()],
+            regex: false,
             whitespace_boundary: false,
             split,
             parameter_operand: false,
@@ -117,6 +119,15 @@ impl Builder {
                         ch
                     });
                 }
+            }
+            return;
+        }
+        if self.regex {
+            let text = value.to_string_lossy();
+            if glob {
+                self.current().pattern.push_str(&text);
+            } else {
+                regex_syntax::escape_into(&text, &mut self.current().pattern);
             }
             return;
         }
@@ -237,6 +248,17 @@ pub(crate) fn fields(
         result.push(OsString::new());
     }
     Ok(result)
+}
+
+pub(crate) fn regex_pattern(
+    word: &Word,
+    shell: &mut Shell,
+    io: &mut ShellIo,
+) -> Result<String, ExpansionError> {
+    let mut builder = Builder::new(false);
+    builder.regex = true;
+    append_word(word, false, shell, io, &mut builder)?;
+    Ok(builder.fields.pop().unwrap().pattern)
 }
 
 pub(crate) fn case_pattern(
@@ -363,6 +385,30 @@ fn append(
     }
     Ok(())
 }
+fn append_values(
+    values: &[OsString],
+    name: &str,
+    quoted: bool,
+    shell: &Shell,
+    builder: &mut Builder,
+) {
+    if builder.split && (name == "@" || (!quoted && shell.var("IFS") == Some(OsStr::new("")))) {
+        for (i, value) in values.iter().enumerate() {
+            if i > 0 {
+                builder.fields.push(Field::default());
+            }
+            builder.expanded(value, quoted, shell);
+        }
+    } else {
+        let separator = shell
+            .var("IFS")
+            .filter(|_| name == "*")
+            .map(|v| v.to_string_lossy().chars().take(1).collect::<String>())
+            .unwrap_or_else(|| " ".into());
+        builder.parameter_value(name, &values.join(OsStr::new(&separator)), quoted, shell);
+    }
+}
+
 fn positional(quoted: bool, shell: &Shell, builder: &mut Builder) {
     if builder.split && (quoted || shell.var("IFS") == Some(OsStr::new(""))) {
         if let Some(doc) = &mut builder.document {
@@ -408,7 +454,11 @@ fn text_part(
     shell: &mut Shell,
     builder: &mut Builder,
 ) -> Result<(), ExpansionError> {
-    if !quoted && text.contains('{') && (text.contains(',') || text.contains("..")) {
+    if !quoted
+        && !builder.regex
+        && text.contains('{')
+        && (text.contains(',') || text.contains(".."))
+    {
         return Err(ExpansionError::at(part, "brace expansion is not supported"));
     }
     let mut pos = 0;
@@ -427,7 +477,7 @@ fn text_part(
             0
         };
         if length == 0 {
-            builder.literal("$".as_ref(), false);
+            builder.literal("$".as_ref(), builder.regex && !quoted);
             continue;
         }
         let name = &rest[..length];
@@ -454,6 +504,13 @@ fn check_bound(shell: &Shell, name: &str, part: &WordPart) -> Result<(), Expansi
     Ok(())
 }
 fn name_len(expression: &str) -> usize {
+    if let Some(rest) = expression.strip_prefix("BASH_REMATCH[")
+        && let Some((index, suffix)) = rest.split_once(']')
+        && !index.is_empty()
+        && index.bytes().all(|b| b.is_ascii_digit())
+    {
+        return expression.len() - suffix.len();
+    }
     if expression.starts_with(|c: char| c.is_ascii_digit()) {
         expression.bytes().take_while(u8::is_ascii_digit).count()
     } else if expression.starts_with(|c: char| "@*#?$!-".contains(c)) {
@@ -472,6 +529,22 @@ fn parameter(
     builder: &mut Builder,
 ) -> Result<(), ExpansionError> {
     let fail = |message: String| ExpansionError::at(part, message);
+    match expression {
+        "#BASH_REMATCH[@]" | "#BASH_REMATCH[*]" => {
+            builder.expanded(shell.rematch.len().to_string().as_ref(), quoted, shell);
+            return Ok(());
+        }
+        "BASH_REMATCH[@]" | "BASH_REMATCH[*]" => {
+            let name = if expression.ends_with("[@]") {
+                "@"
+            } else {
+                "*"
+            };
+            append_values(&shell.rematch, name, quoted, shell, builder);
+            return Ok(());
+        }
+        _ => {}
+    }
     if let Some(name) = expression.strip_prefix('#')
         && !name.is_empty()
         && name_len(name) == name.len()

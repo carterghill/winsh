@@ -77,21 +77,7 @@ pub(super) fn expand(
             })
             .collect::<Result<Vec<_>, _>>()?
     };
-    if builder.split && (name == "@" || (!quoted && shell.var("IFS") == Some(OsStr::new("")))) {
-        for (i, value) in values.iter().enumerate() {
-            if i > 0 {
-                builder.fields.push(Field::default());
-            }
-            builder.expanded(value, quoted, shell);
-        }
-    } else {
-        let separator = shell
-            .var("IFS")
-            .filter(|_| name == "*")
-            .map(|v| v.to_string_lossy().chars().take(1).collect::<String>())
-            .unwrap_or_else(|| " ".into());
-        builder.parameter_value(name, &values.join(OsStr::new(&separator)), quoted, shell);
-    }
+    append_values(&values, name, quoted, shell, builder);
     Ok(())
 }
 

@@ -137,7 +137,7 @@ no shell framework, async runtime, or GUI toolkit dependency.
 
 ## Implementation order
 
-**Phase 12 is implemented. Phase 13 is next.** Phases 1–12
+**Phase 13 is implemented. Phase 14 is next.** Phases 1–13
 all have working implementations. Phase 5 covers a scripting subset, with
 remaining work tracked below. The [shell limits](shell.md#current-limits)
 and [terminal limits](terminal.md#current-limits) describe current behavior.
@@ -190,16 +190,18 @@ and [terminal limits](terminal.md#current-limits) describe current behavior.
     support assignment, increments, decrements, powers, conditionals, commas
     and recursive scalar evaluation. Arithmetic commands and loop headers use
     the same evaluator. See [arithmetic and C-style loops](shell.md#arithmetic-and-c-style-loops).
+13. **Extended conditionals implemented.** Scripts can combine tests inside
+    `[[ ... ]]`, match shell patterns or regular expressions, and read captured
+    text from `BASH_REMATCH`. See [extended conditionals](shell.md#extended-conditionals).
 
 ### Bash and sh compatibility roadmap
 
-The seven phases below are planned. Start each phase with regression tests for
+The six phases below are planned. Start each phase with regression tests for
 the affected scripts. Compare output, error behavior, exit status and filesystem
 effects against Bash, and use dash as a second reference for portable scripts.
 
 | Phase | Deliverable | First scripts to check |
 | --- | --- | --- |
-| 13 | Bash `[[ ]]` with logical operators, pattern comparisons, regex matching and quoted operands. | Compare a literal asterisk with an unquoted wildcard and test paths containing spaces. |
 | 14 | Indexed and associative arrays, array expansion, `declare`, `typeset`, `readonly`, `mapfile` and `readarray`. | Forward an array of arguments with empty entries and spaces intact. |
 | 15 | Brace expansion, ANSI-C quoting, backtick substitution, here-strings and the `function` spelling. | Check expansion order, escaped characters and the final newline added by a here-string. |
 | 16 | Invocation flags, shell options, built-ins and special variables listed below. | Run scripts with `-ec`, syntax-check with `-n`, trace with `-x` and disable globbing with `set -f`. |

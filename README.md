@@ -242,7 +242,8 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace --all-targets
 ~~~
 
-The shell uses `regex` for grep patterns, `walkdir` for directory traversal,
+The shell uses `regex` for grep patterns, `regex-syntax` and `regex-automata`
+for `[[ ... =~ ... ]]` captures, `walkdir` for directory traversal,
 `same-file` to identify aliased paths, and `tempfile` to stage cross-drive moves.
 On Windows, `windows-sys` handles console input,
 Ctrl+C and suppressing OS error dialogs during process launch. The
@@ -279,6 +280,7 @@ crates/winsh/
   src/shell.rs       Session state and command evaluation
   src/expand.rs      Quote-aware parameter and command expansion
   src/arithmetic.rs  Integer arithmetic expressions
+  src/conditional.rs Extended tests and regular expression captures
   src/glob.rs        Pathname pattern expansion
   src/builtins.rs    cd, pwd, and exit
   src/language_builtins.rs Script state, tests, read, echo, and printf

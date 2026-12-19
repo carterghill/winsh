@@ -63,6 +63,7 @@ pub struct Shell {
     pub(crate) functions: BTreeMap<String, Command>,
     pub(crate) aliases: BTreeMap<String, crate::aliases::Alias>,
     pub(crate) positional: Vec<OsString>,
+    pub(crate) rematch: Vec<OsString>,
     pub(crate) option_scan: OptionScan,
     // Binding to reinstate after the current command's OPTIND prefix.
     command_optind: Option<SavedVariable>,
@@ -109,6 +110,7 @@ impl Shell {
             functions: BTreeMap::new(),
             aliases: BTreeMap::new(),
             positional: Vec::new(),
+            rematch: Vec::new(),
             option_scan: OptionScan::default(),
             command_optind: None,
             traps: Default::default(),
@@ -684,6 +686,13 @@ impl Shell {
     fn compound(&mut self, kind: &CommandKind, io: &mut ShellIo) -> io::Result<Outcome> {
         match kind {
             CommandKind::Simple(_) => unreachable!(),
+            CommandKind::Conditional(condition) => {
+                let status = match crate::conditional::evaluate(condition, self, io) {
+                    Ok(status) => status,
+                    Err(error) => return self.expansion_failure(error, io),
+                };
+                self.check_failure(Outcome::Continue(status), io)
+            }
             CommandKind::Arithmetic(word) => {
                 let outcome = match expand::arithmetic(word, self, io) {
                     Ok(value) => Outcome::Continue(i32::from(value == 0)),
@@ -968,6 +977,18 @@ impl Shell {
         }
     }
     pub(crate) fn var(&self, name: &str) -> Option<&OsStr> {
+        if name == "BASH_REMATCH" && !self.rematch.is_empty() {
+            return Some(&self.rematch[0]);
+        }
+        if let Some(index) = name
+            .strip_prefix("BASH_REMATCH[")
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            return self
+                .rematch
+                .get(index.parse::<usize>().ok()?)
+                .map(OsString::as_os_str);
+        }
         if let Some((prefix, key)) = name.split_once(':')
             && prefix.eq_ignore_ascii_case("env")
         {
@@ -1011,6 +1032,9 @@ impl Shell {
         }
     }
     pub(crate) fn unset(&mut self, name: &str) {
+        if name == "BASH_REMATCH" {
+            self.rematch.clear();
+        }
         let name = self.parameter_name(name);
         if name == "OPTIND" {
             self.option_scan.index = 0;

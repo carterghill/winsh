@@ -8,6 +8,8 @@ use std::{
     ops::Range,
 };
 
+mod transform;
+
 #[derive(Debug)]
 pub(crate) struct ExpansionError {
     pub cause: ExpansionFailure,
@@ -65,6 +67,8 @@ struct Builder {
     // Literal text inside an unquoted parameter operand is subject to IFS.
     parameter_operand: bool,
     document: Option<DocumentFields>,
+    // Literal pieces separated by unquoted '&' in a pattern replacement.
+    replacement: Option<Vec<String>>,
 }
 #[derive(Default)]
 struct DocumentFields {
@@ -78,6 +82,7 @@ impl Builder {
             split,
             parameter_operand: false,
             document: None,
+            replacement: None,
         }
     }
     fn current(&mut self) -> &mut Field {
@@ -90,6 +95,24 @@ impl Builder {
         self.field_literal(value, glob);
     }
     fn field_literal(&mut self, value: &OsStr, glob: bool) {
+        if let Some(pieces) = &mut self.replacement {
+            let text = value.to_string_lossy();
+            let mut chars = text.chars().peekable();
+            while let Some(ch) = chars.next() {
+                if glob && ch == '&' {
+                    pieces.push(String::new());
+                } else {
+                    // A variable can supply a backslash after parsing.
+                    let escaped = glob && ch == '\\' && matches!(chars.peek(), Some('&' | '\\'));
+                    pieces.last_mut().unwrap().push(if escaped {
+                        chars.next().unwrap()
+                    } else {
+                        ch
+                    });
+                }
+            }
+            return;
+        }
         let field = self.current();
         field.keep = true;
         field.value.push(value);
@@ -408,6 +431,16 @@ fn check_bound(shell: &Shell, name: &str, part: &WordPart) -> Result<(), Expansi
     }
     Ok(())
 }
+fn name_len(expression: &str) -> usize {
+    if expression.starts_with(|c: char| c.is_ascii_digit()) {
+        expression.bytes().take_while(u8::is_ascii_digit).count()
+    } else if expression.starts_with(|c: char| "@*#?$!-".contains(c)) {
+        1
+    } else {
+        variable_name_len(expression)
+    }
+}
+
 fn parameter(
     expression: &str,
     part: &WordPart,
@@ -419,6 +452,7 @@ fn parameter(
     let fail = |message: String| ExpansionError::at(part, message);
     if let Some(name) = expression.strip_prefix('#')
         && !name.is_empty()
+        && name_len(name) == name.len()
     {
         check_bound(shell, name, part)?;
         let length = if matches!(name, "@" | "*") {
@@ -430,24 +464,41 @@ fn parameter(
         builder.expanded(length.as_ref(), quoted, shell);
         return Ok(());
     }
-    let len = if expression.starts_with(|c: char| c.is_ascii_digit()) {
-        expression.bytes().take_while(u8::is_ascii_digit).count()
-    } else if expression.starts_with(|c: char| "@*#?$!-".contains(c)) {
-        1
-    } else {
-        variable_name_len(expression)
-    };
-    let name = &expression[..len];
+    let indirect = expression
+        .strip_prefix('!')
+        .filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'));
+    let expression = indirect.unwrap_or(expression);
+    let (mut name, suffix) = expression.split_at(name_len(expression));
     if name.is_empty() {
         return Err(fail("bad parameter expansion".into()));
     }
-    let value = shell.parameter(name);
-    let suffix = &expression[len..];
+    let target;
+    if indirect.is_some() {
+        check_bound(shell, name, part)?;
+        target = shell.parameter(name);
+        name = target
+            .to_str()
+            .filter(|s| !s.is_empty() && name_len(s) == s.len())
+            .ok_or_else(|| fail(format!("{name}: invalid indirect expansion")))?;
+    }
     if suffix.is_empty() {
         check_bound(shell, name, part)?;
-        builder.parameter_value(name, &value, quoted, shell);
+        if name == "@" {
+            positional(quoted, shell, builder);
+        } else {
+            builder.parameter_value(name, &shell.parameter(name), quoted, shell);
+        }
         return Ok(());
     }
+    if suffix.starts_with(['#', '%', '/', '^', ','])
+        || suffix
+            .strip_prefix(':')
+            .is_some_and(|s| !s.starts_with(['-', '+', '=', '?']))
+    {
+        check_bound(shell, name, part)?;
+        return transform::expand(name, suffix, part, quoted, shell, io, builder);
+    }
+    let value = shell.parameter(name);
     let (null, suffix) = suffix
         .strip_prefix(':')
         .map_or((false, suffix), |s| (true, s));

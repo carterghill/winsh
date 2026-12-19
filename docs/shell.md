@@ -769,6 +769,37 @@ names are case-sensitive. Native exit codes retain 32 bits. Filename matches use
 case-sensitive pattern comparisons and Rust string ordering, rather than Bash
 locale collation. These differences can affect cross-platform scripts.
 
+### Parameter transformations
+
+~~~sh
+file='src/my dir/lib.tar.gz'
+echo "${file##*/}"       # lib.tar.gz
+echo "${file%/*}"        # src/my dir
+echo "${file%%.*}"       # src/my dir/lib
+echo "${file//\//-}"     # src-my dir-lib.tar.gz
+echo "${file: -3}"       # .gz
+key=file
+echo "${!key}"           # src/my dir/lib.tar.gz
+~~~
+
+- `#` and `##` remove the shortest and longest matching prefix. `%` and
+  `%%` do the same for a suffix. Patterns follow the rules for `case`.
+  Outer double quotes protect the result from splitting. Quote the pattern
+  itself to match literal wildcards, as in `"${file#"$prefix"}"`.
+- `${v/pattern/text}` replaces the first match. Use `//` for all matches,
+  `/#` for a prefix or `/%` for a suffix. Omit the replacement to delete
+  matches. An unquoted `&` inserts the match and `\&` inserts a literal ampersand.
+- `${v:offset:length}` counts Unicode characters from zero. Both operands use
+  shell arithmetic. Omit the length for the rest of the string. Negative values
+  count from the end. Leave a space before a negative offset to distinguish
+  it from `:-`. With `"${@:2:3}"`, take up to three arguments starting at
+  `$2`. Offset zero includes `$0` and a positional length must be nonnegative.
+- `${v^}` and `${v,}` change the first character to upper or lower case.
+  Double the operator for all characters. An optional pattern restricts
+  conversion to matching characters, as in `${v^^[a-f]}`.
+- `${!key}` reads the parameter named by `key`. This supports a single level
+  of indirection. Array subscripts and variable-name enumeration are unsupported.
+
 ### Core scripting controls
 
 | Form | Behavior |
@@ -809,8 +840,7 @@ Bash `exec` flags and the `DEBUG` and `RETURN` trap events are outside this subs
 This is not a full Bash implementation. Arrays, associative arrays,
 `select`, `[[ ... ]]`, arithmetic commands/for loops, arithmetic assignment,
 increment/decrement, exponentiation, ternary/comma operators, recursive variable
-expressions in arithmetic, pattern-removal/replacement/substring parameter
-operators, indirect expansion, brace expansion, ANSI-C quoting, and backticks
+expressions in arithmetic, brace expansion, ANSI-C quoting, and backticks
 remain pending. The `function name` spelling is unsupported; use `name() { ...; }`.
 Advanced quoting within parameter default words, combined whitespace/nonwhitespace
 IFS edge cases, and escaped IFS characters in non-raw read are not fully Bash-compatible.

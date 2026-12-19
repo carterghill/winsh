@@ -15,12 +15,7 @@ pub(crate) fn matches(pattern: &str, value: &str) -> bool {
             star = Some((p, v));
             continue;
         }
-        let (matched, width) = match pattern.get(p) {
-            Some('?') => (true, 1),
-            Some('[') => bracket(&pattern[p..], value[v]).unwrap_or((value[v] == '[', 1)),
-            Some('\\') if p + 1 < pattern.len() => (value[v] == pattern[p + 1], 2),
-            literal => (literal == Some(&value[v]), 1),
-        };
+        let (matched, width) = atom(&pattern[p..], value[v]);
         if matched {
             p += width;
             v += 1;
@@ -33,6 +28,55 @@ pub(crate) fn matches(pattern: &str, value: &str) -> bool {
         }
     }
     pattern[p..].iter().all(|ch| *ch == '*')
+}
+
+fn atom(pattern: &[char], value: char) -> (bool, usize) {
+    match pattern.first() {
+        Some('?') => (true, 1),
+        Some('[') => bracket(pattern, value).unwrap_or((value == '[', 1)),
+        Some('\\') if pattern.len() > 1 => (value == pattern[1], 2),
+        literal => (literal == Some(&value), 1),
+    }
+}
+
+/// End byte of the preferred match at each starting byte. Work backwards
+/// over the pattern so a global replacement never retries every substring.
+pub(crate) fn match_ends(pattern: &str, value: &str, shortest: bool) -> Vec<Option<usize>> {
+    let chars: Vec<_> = pattern.chars().collect();
+    let mut atoms = Vec::new();
+    let mut rest = chars.as_slice();
+    while !rest.is_empty() {
+        let width = atom(rest, '\0').1;
+        atoms.push(&rest[..width]);
+        rest = &rest[width..];
+    }
+    let mut ends = vec![None; value.len() + 1];
+    for i in value.char_indices().map(|(i, _)| i).chain([value.len()]) {
+        ends[i] = Some(i);
+    }
+    for token in atoms.into_iter().rev() {
+        if token == ['*'] {
+            // Either skip the star or let it consume one more character.
+            for (i, ch) in value.char_indices().rev() {
+                let more = ends[i + ch.len_utf8()];
+                ends[i] = if shortest {
+                    ends[i].or(more)
+                } else {
+                    more.or(ends[i])
+                };
+            }
+        } else {
+            for (i, ch) in value.char_indices() {
+                ends[i] = if atom(token, ch).0 {
+                    ends[i + ch.len_utf8()]
+                } else {
+                    None
+                };
+            }
+            ends[value.len()] = None;
+        }
+    }
+    ends
 }
 
 fn bracket(pattern: &[char], value: char) -> Option<(bool, usize)> {

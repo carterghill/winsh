@@ -45,7 +45,7 @@ pub(crate) use heredoc::parse_document_body;
 pub(crate) mod completion;
 #[path = "language_parser.rs"]
 mod language;
-pub(crate) use language::{parse_fragment, parse_parameter_word};
+pub(crate) use language::{parse_fragment, parse_parameter_word, split_operand};
 pub use language::{parse_script, valid_name};
 
 impl<'a> Parser<'a> {
@@ -446,6 +446,20 @@ impl<'a> Parser<'a> {
                     if let Some(next) = self.source[self.pos..].chars().next() {
                         self.pos += next.len_utf8();
                     }
+                    continue;
+                }
+                // Nested substitutions have their own quotes and closing delimiters.
+                if ch == '$' && quote != Some('\'') && matches!(self.following(), Some('{' | '(')) {
+                    if self.nesting >= 32 {
+                        return Err(self.error(
+                            ParseErrorKind::UnsupportedSyntax("nested expansion beyond 32 levels"),
+                            start,
+                            self.pos - start,
+                        ));
+                    }
+                    self.nesting += 1;
+                    self.dollar(&mut Vec::new(), quote.is_some())?;
+                    self.nesting -= 1;
                     continue;
                 }
                 if let Some(q) = quote {

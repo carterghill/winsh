@@ -534,11 +534,26 @@ pub(crate) fn parse_fragment(source: &str) -> Result<Word, ParseError> {
 }
 
 pub(crate) fn parse_parameter_word(source: &str, quoted: bool) -> Result<Word, ParseError> {
+    operand(source, quoted, None)
+}
+
+/// Only an unquoted separator outside nested expansions divides the operands.
+pub(crate) fn split_operand(
+    source: &str,
+    separator: char,
+) -> Result<(Word, Option<&str>), ParseError> {
+    let word = operand(source, false, Some(separator))?;
+    let rest = source[word.span.end..].strip_prefix(separator);
+    Ok((word, rest))
+}
+
+fn operand(source: &str, quoted: bool, separator: Option<char>) -> Result<Word, ParseError> {
     let mut parser = Parser::new(source, 0, 0);
     let mut parts = Vec::new();
     while let Some(ch) = parser.peek() {
         let start = parser.pos;
         match ch {
+            ch if Some(ch) == separator => break,
             '\'' if !quoted => parts.push(parser.single_quoted()?),
             '"' => parts.push(parser.double_quoted()?),
             '\\' if quoted && source[start + 1..].starts_with('}') => {
@@ -555,7 +570,7 @@ pub(crate) fn parse_parameter_word(source: &str, quoted: bool) -> Result<Word, P
     }
     Ok(Word {
         parts,
-        span: 0..source.len(),
+        span: 0..parser.pos,
     })
 }
 

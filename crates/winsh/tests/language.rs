@@ -14,6 +14,51 @@ fn run(source: &str) -> Output {
 fn cases() -> Vec<(&'static str, &'static str, i32)> {
     vec![
         (
+            r#"x=abc; r='\&'; echo "${x/a/$r}|${x/a/"$r"}|${x/a/\&}|${x/a/&&}""#,
+            "&bc|\\&bc|&bc|aabc\n",
+            0,
+        ),
+        (
+            r#"file='src/my dir/lib.tar.gz'; echo "${file#*/}|${file##*/}|${file%.*}|${file%%.*}|${file#xyz}""#,
+            "my dir/lib.tar.gz|lib.tar.gz|src/my dir/lib.tar|src/my dir/lib|src/my dir/lib.tar.gz\n",
+            0,
+        ),
+        (
+            r#"x='a*b*c'; p='a*'; echo "${x##$p}|${x##"$p"}|${x#*}|${x%\*c}|${x%[a-z]}""#,
+            "|b*c|a*b*c|a*b|a*b*\n",
+            0,
+        ),
+        (
+            r#"x=ab12ab; echo "${x/ab/X}|${x//ab/X}|${x/#ab/P}|${x/%ab/S}|${x//[[:digit:]]/<&>}|${x//ab}""#,
+            "X12ab|X12X|P12ab|ab12S|ab<1><2>ab|12\n",
+            0,
+        ),
+        (
+            r#"x=a/b/c; slash=/; echo "${x//\//-}|${x//"$slash"/'&'}|${x/${slash:-/}/\&}|${x//*/all}""#,
+            "a-b-c|a&b&c|a&b/c|all\n",
+            0,
+        ),
+        (
+            r#"x=abcdef; n=1; echo "${x:n+1:2}|${x: -2}|${x:1:-1}|${x:99}|${x:0:0}|${x:$((n+1))}""#,
+            "cd|ef|bcde|||cdef\n",
+            0,
+        ),
+        (
+            r#"x=abCD; key=x; echo "${x^}|${x^^}|${x,,}|${x^^[b]}|${!key}|${!key:1:2}"; key=absent_xyz; echo "${!key:-fallback}""#,
+            "AbCD|ABCD|abcd|aBCD|abCD|bC\nfallback\n",
+            0,
+        ),
+        (
+            r#"set -- a/b 'c d' ''; printf '<%s>' "${@##*/}" "${@:2:2}"; IFS=:; echo "${*^^}""#,
+            "<b><c d><><c d><>A/B:C D:\n",
+            0,
+        ),
+        (
+            r#"unset v; x='a}b'; echo "${v:-"${x#'a}'}"}" "${v:-$(printf '%s' '}')}"; echo "${v:-"${x//b/"two words"}"}""#,
+            "b }\na}two words\n",
+            0,
+        ),
+        (
             "f(){ :; }; command -v if printf f missing_winsh_command; echo $?; command -v missing_winsh_command || echo absent; echo(){ printf shadow; }; command -- echo actual",
             "if\nprintf\nf\n0\nabsent\nactual\n",
             0,
@@ -457,6 +502,9 @@ fn nounset_files(bash: Option<&std::ffi::OsStr>) {
         "$missing",
         "${missing}",
         "${#missing}",
+        "${missing##*/}",
+        "${missing:1}",
+        "${missing^^}",
         "$((missing + 1))",
         "$1",
     ] {
@@ -640,7 +688,9 @@ fn errors_and_recursion_limits_keep_the_engine_alive() {
         ("[ x", 2),
         ("printf '%q' x", 2),
         ("echo $((1/0))", 2),
-        ("echo ${x:1}", 2),
+        ("x=abc; echo ${x:2:-2}", 2),
+        ("key='bad name'; echo ${!key}", 2),
+        ("x=abc; echo ${x:1/0}", 2),
         ("f() { f; }; f", 2),
     ] {
         let actual = run(source);

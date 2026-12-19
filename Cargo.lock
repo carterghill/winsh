@@ -1006,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "winsh"
-version = "0.0.9"
+version = "0.1.0"
 dependencies = [
  "chrono",
  "clipboard-win",
@@ -1029,7 +1029,7 @@ dependencies = [
 
 [[package]]
 name = "winsh-terminal"
-version = "0.0.9"
+version = "0.1.0"
 dependencies = [
  "embed-resource",
  "serde",

@@ -99,6 +99,17 @@ impl Terminal {
         self.parser.callbacks().win32_input_mode
     }
 
+    pub fn paste_mode(&self) -> crate::input::PasteMode {
+        use crate::input::PasteMode;
+        if self.screen().bracketed_paste() {
+            PasteMode::Bracketed
+        } else if self.win32_input_mode() {
+            PasteMode::Win32
+        } else {
+            PasteMode::Plain
+        }
+    }
+
     pub fn resize(&mut self, rows: u16, columns: u16) {
         self.change_view();
         self.parser

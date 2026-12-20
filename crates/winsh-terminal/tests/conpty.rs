@@ -21,6 +21,7 @@ use windows_sys::Win32::{
     },
 };
 use winsh_terminal::{
+    input::PasteMode,
     session::{Event, Session},
     terminal::Terminal,
 };
@@ -161,6 +162,12 @@ fn conpty_provides_a_console_and_round_trips_unicode_input() {
         .write("hello café 日本語 🦀\r".as_bytes().to_vec())
         .unwrap();
     harness.wait_for("RECEIVED=hello café 日本語 🦀");
+    let mode = harness.terminal.lock().unwrap().paste_mode();
+    let paste = harness
+        .session
+        .clipboard_input("• café — 日本語 🦀\r\n", mode);
+    harness.session.write(paste).unwrap();
+    harness.wait_for("RECEIVED=• café — 日本語 🦀");
     harness.finish();
 }
 
@@ -393,11 +400,14 @@ fn winsh_new_profile_and_custom_prompt_in_a_live_terminal() {
 fn winsh_prompt_uses_one_edit_for_plain_clipboard_text_only() {
     let h = Harness::shell(Path::new(""));
     let text = "wrapped text ".repeat(80);
-    assert_eq!(h.session.clipboard_input(&text, false), b"\x16");
-    assert_eq!(h.session.clipboard_input("a\r\nb", false), b"a\rb");
-    assert_eq!(h.session.clipboard_input("", false), b"");
+    assert_eq!(h.session.clipboard_input(&text, PasteMode::Win32), b"\x16");
     assert_eq!(
-        h.session.clipboard_input("abc", true),
+        h.session.clipboard_input("a\r\nb", PasteMode::Win32),
+        b"a\rb"
+    );
+    assert_eq!(h.session.clipboard_input("", PasteMode::Win32), b"");
+    assert_eq!(
+        h.session.clipboard_input("abc", PasteMode::Bracketed),
         b"\x1b[200~abc\x1b[201~"
     );
     h.enter("exit 0");
@@ -418,7 +428,10 @@ fn winsh_pasted_readline_text_redraws_once_after_editing() {
     ));
     h.wait_for("\nDescription:");
     let notes = "abcdefgh".repeat(60);
-    let paste = h.session.clipboard_input(&format!("{notes}x"), false);
+    let paste = h.session.clipboard_input(
+        &format!("{notes}x"),
+        h.terminal.lock().unwrap().paste_mode(),
+    );
     assert_eq!(paste, format!("{notes}x").as_bytes());
     h.session.write(paste).unwrap();
     h.wait_for("ghx");
@@ -443,18 +456,27 @@ fn winsh_pasted_release_description_preserves_markdown() {
         "node --input-type=module -e \"",
         "import { prompt } from '../../scripts/release-prompt.mjs'; ",
         "const {version, notes} = await prompt('0.1.0'); ",
-        "console.log(version === '0.1.1' && notes === '## Changes\\n\\n- First\\n- Second' ",
-        "? 'accepted once' : 'unexpected answer');\""
+        "const item = '• First — ' + 'wrapped text '.repeat(16) + 'end\\n  detail\\n\\n'; ",
+        "console.log(version === '0.1.1' && notes === '## Changes\\n\\n' + item.repeat(5) + '### Fixes' ",
+        "? 'accepted once' : JSON.stringify(notes));\""
     ));
     h.wait_for("Release version");
     h.enter("0.1.1");
     h.wait_for("INSERT");
-    let paste = h
-        .session
-        .clipboard_input("## Changes\r\n\r\n- First\r\n- Second", false);
-    h.session.write(paste).unwrap();
-    h.wait_for("- Second");
-    h.session.write(vec![0x1b]).unwrap();
+    let item = format!(
+        "• First — {}end\r\n  detail\r\n\r\n",
+        "wrapped text ".repeat(16)
+    );
+    let notes = format!("## Changes\r\n\r\n{}### Fixes", item.repeat(5));
+    let mode = h.terminal.lock().unwrap().paste_mode();
+    h.session
+        .write(h.session.clipboard_input(&notes, mode))
+        .unwrap();
+    h.wait_for("### Fixes");
+    // After native key events, send a physical Escape press and release too.
+    h.session
+        .write(b"\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_".to_vec())
+        .unwrap();
     h.wait_for_screen("normal mode", |screen| {
         !screen.contents().contains("INSERT")
     });

@@ -146,6 +146,10 @@ last working bindings active. [Default keymap and supported actions](../crates/w
 When ConPTY requests native keyboard input, Winsh forwards the virtual key,
 scan code, Unicode character, modifiers, press or release, and repeat count.
 This lets applications distinguish Ctrl+J from Enter and Ctrl+I from Tab.
+For ordinary pastes in this mode, Winsh sends non-ASCII characters as Unicode
+key events so console editors such as Vim receive punctuation like `•` and `—`
+intact. Applications that enable bracketed paste still receive UTF-8 text
+between the paste markers.
 Older ConPTY versions use terminal byte sequences, where some key combinations
 share a representation. [Microsoft's ConPTY keyboard protocol](https://github.com/microsoft/terminal/blob/main/doc/specs/%234999%20-%20Improved%20keyboard%20handling%20in%20Conpty.md)
 

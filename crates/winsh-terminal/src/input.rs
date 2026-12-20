@@ -99,11 +99,51 @@ impl TextInput {
 #[cfg(windows)]
 pub(crate) const MAX_CLIPBOARD_UNITS: usize = 512 * 1024;
 
-pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PasteMode {
+    Plain,
+    Bracketed,
+    Win32,
+}
+
+pub fn paste(text: &str, mode: PasteMode) -> Vec<u8> {
     let text = text.replace("\r\n", "\n").replace('\n', "\r");
-    if bracketed {
-        format!("\x1b[200~{text}\x1b[201~").into_bytes()
-    } else {
-        text.into_bytes()
+    match mode {
+        PasteMode::Bracketed => format!("\x1b[200~{text}\x1b[201~").into_bytes(),
+        PasteMode::Win32 if !text.is_ascii() => {
+            // ConPTY can synthesize Alt+numpad input from UTF-8. Native readers
+            // such as Vim see the digits instead of the character. VK_PACKET
+            // delivers a UTF-16 unit directly, independent of the keyboard layout.
+            const VK_PACKET: u16 = 0xe7;
+            let mut bytes = Vec::with_capacity(text.len());
+            for unit in text.encode_utf16() {
+                if unit < 128 {
+                    bytes.push(unit as u8);
+                } else {
+                    write_native_key(&mut bytes, VK_PACKET, 0, unit, true, 0, 1);
+                    write_native_key(&mut bytes, VK_PACKET, 0, unit, false, 0, 1);
+                }
+            }
+            bytes
+        }
+        _ => text.into_bytes(),
     }
+}
+
+pub(crate) fn write_native_key(
+    bytes: &mut Vec<u8>,
+    code: u16,
+    scan: u32,
+    unit: u16,
+    down: bool,
+    state: u32,
+    repeat: u16,
+) {
+    use std::io::Write;
+    write!(
+        bytes,
+        "\x1b[{code};{scan};{unit};{};{state};{repeat}_",
+        u8::from(down)
+    )
+    .expect("writing to Vec");
 }

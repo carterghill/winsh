@@ -1,5 +1,5 @@
 use winsh_terminal::{
-    input::{self, Key, Modifiers, TextInput},
+    input::{self, Key, Modifiers, PasteMode, TextInput},
     terminal::Terminal,
 };
 
@@ -101,6 +101,32 @@ fn conpty_selects_native_keyboard_input_per_terminal() {
 }
 
 #[test]
+fn unicode_paste_tracks_native_and_bracketed_modes() {
+    let mut terminal = Terminal::new(5, 20);
+    let text = "• item\r\n— 🦀";
+    assert_eq!(
+        input::paste(text, terminal.paste_mode()),
+        "• item\r— 🦀".as_bytes()
+    );
+    terminal.process(b"\x1b[?9001h");
+    assert_eq!(
+        input::paste(text, terminal.paste_mode()),
+        concat!(
+            "\x1b[231;0;8226;1;0;1_\x1b[231;0;8226;0;0;1_ item\r",
+            "\x1b[231;0;8212;1;0;1_\x1b[231;0;8212;0;0;1_ ",
+            "\x1b[231;0;55358;1;0;1_\x1b[231;0;55358;0;0;1_",
+            "\x1b[231;0;56704;1;0;1_\x1b[231;0;56704;0;0;1_",
+        )
+        .as_bytes()
+    );
+    terminal.process(b"\x1b[?2004h");
+    assert_eq!(
+        input::paste(text, terminal.paste_mode()),
+        "\x1b[200~• item\r— 🦀\x1b[201~".as_bytes()
+    );
+}
+
+#[test]
 fn keyboard_modes_modifiers_unicode_and_paste_are_encoded_for_the_child() {
     assert_eq!(input::key(Key::Up, Modifiers::default(), false), b"\x1b[A");
     assert_eq!(input::key(Key::Up, Modifiers::default(), true), b"\x1bOA");
@@ -119,8 +145,14 @@ fn keyboard_modes_modifiers_unicode_and_paste_are_encoded_for_the_child() {
         input::key(Key::Function(12), Modifiers::default(), false),
         b"\x1b[24~"
     );
-    assert_eq!(input::paste("one\r\ntwo\n", false), b"one\rtwo\r");
-    assert_eq!(input::paste("hello", true), b"\x1b[200~hello\x1b[201~");
+    assert_eq!(
+        input::paste("one\r\ntwo\n", PasteMode::Plain),
+        b"one\rtwo\r"
+    );
+    assert_eq!(
+        input::paste("hello", PasteMode::Bracketed),
+        b"\x1b[200~hello\x1b[201~"
+    );
     let mut text = TextInput::default();
     assert!(text.push(0xd83e).is_empty());
     assert_eq!(text.push(0xdd80), "🦀");

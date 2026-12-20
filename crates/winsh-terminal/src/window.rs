@@ -506,13 +506,8 @@ impl State {
         let _ = tab.session.write(bytes);
     }
 
-    fn bracketed_paste(&self) -> bool {
-        self.current()
-            .terminal
-            .lock()
-            .unwrap()
-            .screen()
-            .bracketed_paste()
+    fn paste_mode(&self) -> input::PasteMode {
+        self.current().terminal.lock().unwrap().paste_mode()
     }
 
     fn shortcut(&mut self, code: u16, modifiers: Modifiers, repeat: bool, hwnd: HWND) -> bool {
@@ -557,7 +552,7 @@ impl State {
                     self.send(
                         self.current()
                             .session
-                            .clipboard_input(&text, self.bracketed_paste()),
+                            .clipboard_input(&text, self.paste_mode()),
                     );
                 }
             }
@@ -1139,8 +1134,8 @@ unsafe extern "system" fn window_proc(
                 if !state.is_null() && !(*state).tabs.is_empty() {
                     match file_drop::text(drop, &(*state).program) {
                         Ok(text) if !text.is_empty() => {
-                            let bracketed = (*state).bracketed_paste();
-                            (*state).send(input::paste(&text, bracketed));
+                            let mode = (*state).paste_mode();
+                            (*state).send(input::paste(&text, mode));
                         }
                         Ok(_) => {}
                         Err(error) => {

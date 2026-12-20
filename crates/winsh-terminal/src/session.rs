@@ -253,8 +253,8 @@ impl Session {
     /// Encode clipboard input for the current foreground reader. At the winsh
     /// prompt Ctrl+V inserts the clipboard in one edit. Replaying a long line
     /// key by key can scroll intermediate redraws into history.
-    pub fn clipboard_input(&self, text: &str, bracketed: bool) -> Vec<u8> {
-        if !bracketed
+    pub fn clipboard_input(&self, text: &str, mode: crate::input::PasteMode) -> Vec<u8> {
+        if mode != crate::input::PasteMode::Bracketed
             && !text.is_empty()
             // If the window capped the read, send only the bounded text.
             && text.encode_utf16().count() < crate::input::MAX_CLIPBOARD_UNITS
@@ -263,7 +263,7 @@ impl Session {
         {
             vec![0x16]
         } else {
-            crate::input::paste(text, bracketed)
+            crate::input::paste(text, mode)
         }
     }
 

@@ -1,5 +1,4 @@
-use crate::input::{self, Key, Modifiers};
-use std::io::Write;
+use crate::input::{self, Key, Modifiers, write_native_key};
 use windows_sys::Win32::{
     System::Console::{
         CAPSLOCK_ON, ENHANCED_KEY, LEFT_ALT_PRESSED, LEFT_CTRL_PRESSED, NUMLOCK_ON,
@@ -88,23 +87,6 @@ impl KeyboardState {
         }
         bytes
     }
-}
-
-fn write_native_key(
-    bytes: &mut Vec<u8>,
-    code: u16,
-    scan: u32,
-    unit: u16,
-    down: bool,
-    state: u32,
-    repeat: u16,
-) {
-    write!(
-        bytes,
-        "\x1b[{code};{scan};{unit};{};{state};{repeat}_",
-        u8::from(down)
-    )
-    .expect("writing to Vec");
 }
 
 /// Match unmodified physical arrow presses, including releases for native readers.

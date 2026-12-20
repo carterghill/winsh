@@ -93,6 +93,22 @@ impl ConditionalEventHandler for InputSelection {
         let pos = ctx.pos();
         let mut selection = self.0.lock().unwrap();
         selection.extending = false;
+        #[cfg(windows)]
+        if (key, mods) == (KeyCode::Char('V'), Modifiers::CTRL) {
+            // The clipboard can become unavailable while the paste is queued.
+            // Keep the editor and any existing selection intact in that case.
+            let Ok(text) = clipboard_win::get_clipboard_string() else {
+                return Some(Cmd::Noop);
+            };
+            if text.is_empty() {
+                return Some(Cmd::Noop);
+            }
+            if let Some(anchor) = selection.anchor.take().filter(|&a| a != pos) {
+                selection.edit = Some(Edit::Replace(anchor.min(pos)..anchor.max(pos), text));
+                return Some(Cmd::Complete);
+            }
+            return Some(Cmd::Insert(1, text));
+        }
         if matches!(key, KeyCode::Left | KeyCode::Right)
             && matches!(mods, Modifiers::SHIFT | Modifiers::ALT_SHIFT)
         {
@@ -130,10 +146,6 @@ impl ConditionalEventHandler for InputSelection {
                 selection.anchor = Some(anchor);
                 selection.extending = true;
                 return Some(Cmd::Noop);
-            }
-            #[cfg(windows)]
-            (KeyCode::Char('V'), Modifiers::CTRL) => {
-                Edit::Replace(range, clipboard_win::get_clipboard_string().ok()?)
             }
             _ if newline => Edit::Replace(range, "\n".to_owned()),
             _ => {

@@ -57,6 +57,7 @@ pub enum Event {
 pub struct Session {
     pub(crate) initial_directory: PathBuf,
     stop_event: Vec<u16>,
+    prompt_event: Vec<u16>,
     selection_event: Vec<u16>,
     copied_event: Option<OwnedHandle>,
     input: mpsc::Sender<Vec<u8>>,
@@ -98,6 +99,7 @@ impl Session {
             NEXT_SESSION.fetch_add(1, Ordering::Relaxed)
         );
         let stop_event = wide(OsStr::new(&name))?;
+        let prompt_event = wide(OsStr::new(&format!("{name}-prompt")))?;
         let selection_event = wide(OsStr::new(&format!("{name}-selection")))?;
         // The shell writes prompt selections to the clipboard itself. Keep its
         // acknowledgement alive even if the user immediately clears the selection.
@@ -208,6 +210,7 @@ impl Session {
         Ok(Self {
             initial_directory: directory.to_owned(),
             stop_event,
+            prompt_event,
             selection_event,
             copied_event,
             input,
@@ -247,10 +250,31 @@ impl Session {
         Ok(true)
     }
 
+    /// Encode clipboard input for the current foreground reader. At the winsh
+    /// prompt Ctrl+V inserts the clipboard in one edit. Replaying a long line
+    /// key by key can scroll intermediate redraws into history.
+    pub fn clipboard_input(&self, text: &str, bracketed: bool) -> Vec<u8> {
+        if !bracketed
+            && !text.is_empty()
+            // If the window capped the read, send only the bounded text.
+            && text.encode_utf16().count() < crate::input::MAX_CLIPBOARD_UNITS
+            && !text.chars().any(char::is_control)
+            && Self::event_exists(&self.prompt_event)
+        {
+            vec![0x16]
+        } else {
+            crate::input::paste(text, bracketed)
+        }
+    }
+
     pub(crate) fn has_prompt_selection(&self) -> bool {
-        // The prompt holds this named event only while it displays a selection.
+        Self::event_exists(&self.selection_event)
+    }
+
+    // The shell holds these named events only while editing or selecting input.
+    fn event_exists(name: &[u16]) -> bool {
         // SAFETY: the name is NUL terminated. Close the handle on success.
-        let raw = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, self.selection_event.as_ptr()) };
+        let raw = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
         if raw.is_null() {
             return false;
         }

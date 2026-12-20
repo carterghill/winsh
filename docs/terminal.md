@@ -85,7 +85,7 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | Arrow keys, Home/End, Insert/Delete, F1–F12 | Forward the key and its modifiers to the hosted program. In VT mode, arrow keys also follow the application's cursor mode. |
 | Ctrl+C | Send an interrupt through ConPTY; winsh keeps the session open. |
 | Ctrl+Z | Stop a foreground winsh job. At the shell prompt, send Windows end-of-input. |
-| Ctrl+Shift+V or Shift+Insert | Paste Unicode clipboard text; bracketed paste when requested by the application. |
+| Ctrl+Shift+V or Shift+Insert | Paste Unicode clipboard text. At the winsh prompt, plain single-line text is inserted in one edit even when it wraps. Applications that request bracketed paste receive it. |
 | Drop files or folders from File Explorer | Insert their full paths at the cursor in the active tab. Each path is quoted and multiple paths are separated by spaces. Press Enter when the command is ready. |
 | Left click | Position the cursor in the current input line. Programs that request mouse input receive the click and choose where to place the cursor. |
 | Left drag | Highlight text without moving the editing cursor. While holding the button, use the wheel or Shift+PageUp/PageDown to select from the original click to the text now under the pointer. Hold the pointer above or below the text area to scroll automatically. |
@@ -232,7 +232,9 @@ editor, set `WINSH_TEST_EDITOR` to its executable path and
 Run `cargo test -p winsh-terminal --lib external_editor_click_and_drag -- --ignored`.
 The test types into an empty composer and closes the session without submitting.
 
-The opt-in shell tests cover suspending and resuming jobs, foreground input,
+The opt-in shell tests include pasting and editing a wrapped release description.
+This test needs Node.js on PATH and runs only the questions, without starting a release.
+The tests also cover suspending and resuming jobs, foreground input,
 Ctrl+C isolation, Tab completion, persistent command recall across terminal restarts,
 canceling multiline input, interrupting foreground programs and a native
 pipeline, and preserving the shell's exit status.

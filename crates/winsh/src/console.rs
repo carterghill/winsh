@@ -45,7 +45,9 @@ pub fn read_line_unbuffered(input: &mut File, line: &mut String) -> io::Result<u
 }
 
 #[cfg(windows)]
-pub use windows::{Handler, advertise_selection, notify_copy, read_line, report_directory};
+pub use windows::{
+    Handler, advertise_prompt, advertise_selection, notify_copy, read_line, report_directory,
+};
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -81,6 +83,10 @@ mod windows {
             )
         };
         (!raw.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(raw) })
+    }
+
+    pub fn advertise_prompt() -> Option<OwnedHandle> {
+        terminal_event("-prompt")
     }
 
     pub fn advertise_selection() -> Option<OwnedHandle> {

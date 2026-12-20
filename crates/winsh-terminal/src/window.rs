@@ -506,15 +506,13 @@ impl State {
         let _ = tab.session.write(bytes);
     }
 
-    fn paste(&mut self, text: &str) {
-        let bracketed = self
-            .current()
+    fn bracketed_paste(&self) -> bool {
+        self.current()
             .terminal
             .lock()
             .unwrap()
             .screen()
-            .bracketed_paste();
-        self.send(input::paste(text, bracketed));
+            .bracketed_paste()
     }
 
     fn shortcut(&mut self, code: u16, modifiers: Modifiers, repeat: bool, hwnd: HWND) -> bool {
@@ -556,7 +554,11 @@ impl State {
             }
             Action::Paste => {
                 if let Some(text) = clipboard_text(hwnd) {
-                    self.paste(&text);
+                    self.send(
+                        self.current()
+                            .session
+                            .clipboard_input(&text, self.bracketed_paste()),
+                    );
                 }
             }
             Action::Copy => self
@@ -1136,7 +1138,10 @@ unsafe extern "system" fn window_proc(
                 let drop = wparam as HDROP;
                 if !state.is_null() && !(*state).tabs.is_empty() {
                     match file_drop::text(drop, &(*state).program) {
-                        Ok(text) if !text.is_empty() => (*state).paste(&text),
+                        Ok(text) if !text.is_empty() => {
+                            let bracketed = (*state).bracketed_paste();
+                            (*state).send(input::paste(&text, bracketed));
+                        }
                         Ok(_) => {}
                         Err(error) => {
                             (*state).error =
@@ -1309,7 +1314,7 @@ fn clipboard_text(hwnd: HWND) -> Option<String> {
         if handle.is_null() {
             return None;
         }
-        let count = (GlobalSize(handle) / 2).min(512 * 1024);
+        let count = (GlobalSize(handle) / 2).min(input::MAX_CLIPBOARD_UNITS);
         let pointer = GlobalLock(handle) as *const u16;
         if pointer.is_null() {
             return None;

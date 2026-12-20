@@ -182,7 +182,11 @@ impl Input {
                 autosuggestions: editor.autosuggestions,
                 selection: selection.clone(),
             }));
-            let result = editor.lines.readline(&prompt.visible);
+            let result = {
+                #[cfg(windows)]
+                let _prompt = console::advertise_prompt();
+                editor.lines.readline(&prompt.visible)
+            };
             selection.clear();
             return match result {
                 Ok(source) => {

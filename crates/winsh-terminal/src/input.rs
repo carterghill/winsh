@@ -96,6 +96,9 @@ impl TextInput {
     }
 }
 
+#[cfg(windows)]
+pub(crate) const MAX_CLIPBOARD_UNITS: usize = 512 * 1024;
+
 pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
     let text = text.replace("\r\n", "\n").replace('\n', "\r");
     if bracketed {

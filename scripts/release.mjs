@@ -1,44 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { prompt } from './release-prompt.mjs';
 
 function git(...args) {
     return execFileSync('git', args, {
         encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'],
     }).trim();
-}
-
-function validateVersion(next, current) {
-    const parts = next.split('.').map(Number);
-    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(next) ||
-        !parts.every(Number.isSafeInteger)) {
-        throw new Error('Enter a version in X.Y.Z format.');
-    }
-    const previous = current.split('.').map(Number);
-    const index = parts.findIndex((part, i) => part !== previous[i]);
-    if (index === -1 || parts[index] < previous[index]) {
-        console.warn(`Warning: ${next} is equal to or lower than the current version (${current}).`);
-    }
-}
-
-async function prompt(current) {
-    const input = createInterface({ input: process.stdin, output: process.stdout });
-    const lines = input[Symbol.asyncIterator]();
-    async function ask(question) {
-        process.stdout.write(question);
-        const { value, done } = await lines.next();
-        if (done) throw new Error('Release cancelled.');
-        return value.trim();
-    }
-    try {
-        const version = await ask(`Release version (X.Y.Z, current ${current}): `);
-        validateVersion(version, current);
-        const notes = await ask('Release description: ');
-        if (!notes) throw new Error('A release description is required.');
-        return { version, notes };
-    } finally {
-        input.close();
-    }
 }
 
 async function release() {

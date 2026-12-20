@@ -390,6 +390,54 @@ fn winsh_new_profile_and_custom_prompt_in_a_live_terminal() {
 
 #[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_prompt_uses_one_edit_for_plain_clipboard_text_only() {
+    let h = Harness::shell(Path::new(""));
+    let text = "wrapped text ".repeat(80);
+    assert_eq!(h.session.clipboard_input(&text, false), b"\x16");
+    assert_eq!(h.session.clipboard_input("a\r\nb", false), b"a\rb");
+    assert_eq!(h.session.clipboard_input("", false), b"");
+    assert_eq!(
+        h.session.clipboard_input("abc", true),
+        b"\x1b[200~abc\x1b[201~"
+    );
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires Node.js and cargo build --workspace in the same target directory"]
+fn winsh_pasted_release_description_redraws_once_after_editing() {
+    let h = Harness::shell(Path::new(""));
+    // Only load the questions. The release entry point performs real Git operations.
+    h.enter(concat!(
+        "node --input-type=module -e \"",
+        "import { prompt } from '../../scripts/release-prompt.mjs'; ",
+        "const {version, notes} = await prompt('0.1.0'); ",
+        "console.log(version === '0.1.1' && notes === 'abcdefgh'.repeat(60) + '!' ",
+        "? 'accepted once' : 'unexpected answer');\""
+    ));
+    h.wait_for("Release version");
+    h.enter("0.1.1");
+    h.wait_for("Release description:");
+    let notes = "abcdefgh".repeat(60);
+    let paste = h.session.clipboard_input(&format!("{notes}x"), false);
+    assert_eq!(paste, format!("{notes}x").as_bytes());
+    h.session.write(paste).unwrap();
+    h.wait_for("ghx");
+    h.session.write(b"\x7f!".to_vec()).unwrap();
+    h.wait_for("gh!");
+    let screen = h.contents().replace('\n', "");
+    let (_, description) = screen.split_once("Release description: ").unwrap();
+    assert_eq!(description.trim_end(), format!("{notes}!"));
+    h.enter("");
+    h.wait_for("\naccepted once");
+    wait_for_prompt(&h);
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_shift_arrows_select_and_edit_prompt_text() {
     let h = Harness::shell(Path::new(""));
     h.session

@@ -21,10 +21,69 @@ struct Selection {
 }
 
 impl Selection {
+    fn append_rows(
+        text: &mut String,
+        screen: &Screen,
+        (first, start_col): (u16, u16),
+        (bottom, end_col): (u16, u16),
+        continues: bool,
+    ) {
+        let cols = screen.size().1;
+        // Full-screen programs can repaint the grid in one write. ConPTY then
+        // marks even blank rows as soft wraps. Look for repeated right padding
+        // before inferring line breaks, since a single wrap can fall in spaces.
+        let padded = |row| {
+            cols >= 2
+                && [cols - 2, cols - 1]
+                    .into_iter()
+                    .all(|col| screen.cell(row, col).is_some_and(|c| c.contents() == " "))
+        };
+        let padded_grid = screen.alternate_screen()
+            || (first..=bottom).filter(|&row| padded(row)).nth(1).is_some();
+        if !padded_grid || (first == bottom && !continues && text.is_empty()) {
+            text.push_str(&screen.contents_between(first, start_col, bottom, end_col));
+            if continues && !screen.row_wrapped(bottom) {
+                text.push('\n');
+            }
+            return;
+        }
+
+        let rows = screen.rows(0, cols).skip(usize::from(first));
+        for (row, mut line) in (first..=bottom).zip(rows) {
+            let left = if row == first { start_col } else { 0 };
+            let right = if row == bottom { end_col } else { cols };
+            if left != 0 || right != cols {
+                line = screen.contents_between(row, left, row, right);
+            }
+
+            let padding = right == cols && padded(row);
+            if padding {
+                line.truncate(line.trim_end_matches(' ').len());
+                // A blank row also ends a preceding line that filled the width.
+                if line.is_empty() && !text.is_empty() && !text.ends_with('\n') {
+                    text.truncate(text.trim_end_matches(' ').len());
+                    text.push('\n');
+                }
+            }
+            text.push_str(&line);
+            if (row < bottom || continues) && (padding || !screen.row_wrapped(row)) {
+                text.push('\n');
+            }
+        }
+    }
+
     fn contents(screen: &mut Screen, start: (i32, u16), end: (i32, u16)) -> Option<String> {
         let (rows, cols) = screen.size();
+        let mut text = String::new();
         if start.0 >= 0 && end.0 < i32::from(rows) {
-            return Some(screen.contents_between(start.0 as u16, start.1, end.0 as u16, end.1));
+            Self::append_rows(
+                &mut text,
+                screen,
+                (start.0 as u16, start.1),
+                (end.0 as u16, end.1),
+                false,
+            );
+            return Some(text);
         }
 
         // vt100 exposes one viewport at a time. Read the range a page at a
@@ -36,7 +95,6 @@ impl Selection {
             return None;
         }
         let mut col = start.1;
-        let mut text = String::new();
         while row <= last {
             let offset = (-row).max(0) as usize;
             screen.set_scrollback(offset);
@@ -49,10 +107,13 @@ impl Selection {
             let bottom = first + (count - 1) as u16;
             row += count;
             let end_col = if row > last { end.1 } else { cols };
-            text.push_str(&screen.contents_between(first, col, bottom, end_col));
-            if row <= last && !screen.row_wrapped(bottom) {
-                text.push('\n');
-            }
+            Self::append_rows(
+                &mut text,
+                screen,
+                (first, col),
+                (bottom, end_col),
+                row <= last,
+            );
             col = 0;
         }
         screen.set_scrollback(original);
@@ -188,9 +249,14 @@ impl Terminal {
     }
 
     pub fn copy_contents(&self) -> String {
-        self.selection
-            .as_ref()
-            .map_or_else(|| self.screen().contents(), |s| s.text.clone())
+        if let Some(selection) = &self.selection {
+            return selection.text.clone();
+        }
+        let (rows, cols) = self.screen().size();
+        let mut text = String::new();
+        Selection::append_rows(&mut text, self.screen(), (0, 0), (rows - 1, cols), false);
+        text.truncate(text.trim_end_matches('\n').len());
+        text
     }
 
     #[cfg(windows)]

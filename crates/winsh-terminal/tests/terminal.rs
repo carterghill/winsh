@@ -74,6 +74,37 @@ fn selection_copies_visible_unicode_across_soft_wraps_and_hard_breaks() {
 }
 
 #[test]
+fn copying_padded_rows_preserves_indentation_and_blank_lines() {
+    let mut terminal = Terminal::new(6, 16);
+    for line in [
+        "## Changes",
+        "",
+        "  • One — two",
+        "    details",
+        "  • Three",
+    ] {
+        terminal.process(format!("{line:16}").as_bytes());
+    }
+    let expected = "## Changes\n\n  • One — two\n    details\n  • Three";
+    assert_eq!(terminal.copy_contents(), expected);
+    terminal.select((4, 9), (0, 3));
+    assert_eq!(terminal.copy_contents(), &expected[3..]);
+    terminal.select((2, 0), (2, 7));
+    assert_eq!(terminal.copy_contents(), "  • One");
+}
+
+#[test]
+fn copying_keeps_real_wraps_and_internal_spaces() {
+    let mut terminal = Terminal::new(5, 8);
+    terminal.process(b"echo x  y");
+    terminal.select((0, 0), (1, 1));
+    assert_eq!(terminal.copy_contents(), "echo x  y");
+    terminal.process(b"\x1b[?1049hword  a longwordgoes on         end");
+    terminal.select((0, 0), (4, 3));
+    assert_eq!(terminal.copy_contents(), "word  a longwordgoes on\n\nend");
+}
+
+#[test]
 fn terminal_answers_queries_and_sanitizes_window_titles() {
     let mut terminal = Terminal::new(24, 80);
     let response = terminal.process(b"\x1b[3;7H\x1b[6n\x1b[5n\x1b[c\x1b[18t");

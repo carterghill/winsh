@@ -451,6 +451,8 @@ fn winsh_pasted_readline_text_redraws_once_after_editing() {
 #[ignore = "requires Node.js, Vim and cargo build --workspace in the same target directory"]
 fn winsh_pasted_release_description_preserves_markdown() {
     let h = Harness::shell(Path::new(""));
+    h.session.resize(30, 100);
+    h.wait_for_screen("100 columns", |screen| screen.size() == (30, 100));
     // Only load the questions. The release entry point performs real Git operations.
     h.enter(concat!(
         "node --input-type=module -e \"",
@@ -468,11 +470,34 @@ fn winsh_pasted_release_description_preserves_markdown() {
         "wrapped text ".repeat(16)
     );
     let notes = format!("## Changes\r\n\r\n{}### Fixes", item.repeat(5));
+    // Copy from a wider TUI that repaints full rows, including blank cells.
+    let mut source = Terminal::new(30, 104);
+    for line in notes.lines() {
+        let width = line.chars().count().max(1).next_multiple_of(104);
+        source.process(format!("{line:width$}").as_bytes());
+    }
+    source.select((0, 0), (27, 9));
+    let copied = source.copy_contents();
+    assert_eq!(copied, notes.replace("\r\n", "\n"));
     let mode = h.terminal.lock().unwrap().paste_mode();
     h.session
-        .write(h.session.clipboard_input(&notes, mode))
+        .write(
+            h.session
+                .clipboard_input(&copied.replace('\n', "\r\n"), mode),
+        )
         .unwrap();
     h.wait_for("### Fixes");
+    {
+        let mut terminal = h.terminal.lock().unwrap();
+        let screen = terminal.screen();
+        for row in [2, 7, 12, 17, 22] {
+            assert_eq!(screen.cell(row, 0).unwrap().contents(), "•");
+            assert_eq!(screen.cell(row + 3, 2).unwrap().contents(), "d");
+        }
+        assert_eq!(screen.cell(27, 0).unwrap().contents(), "#");
+        terminal.select((27, 9), (0, 0));
+        assert_eq!(terminal.copy_contents(), copied);
+    }
     // After native key events, send a physical Escape press and release too.
     h.session
         .write(b"\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_".to_vec())

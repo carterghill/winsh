@@ -406,19 +406,17 @@ fn winsh_prompt_uses_one_edit_for_plain_clipboard_text_only() {
 
 #[test]
 #[ignore = "requires Node.js and cargo build --workspace in the same target directory"]
-fn winsh_pasted_release_description_redraws_once_after_editing() {
+fn winsh_pasted_readline_text_redraws_once_after_editing() {
     let h = Harness::shell(Path::new(""));
-    // Only load the questions. The release entry point performs real Git operations.
     h.enter(concat!(
-        "node --input-type=module -e \"",
-        "import { prompt } from '../../scripts/release-prompt.mjs'; ",
-        "const {version, notes} = await prompt('0.1.0'); ",
-        "console.log(version === '0.1.1' && notes === 'abcdefgh'.repeat(60) + '!' ",
-        "? 'accepted once' : 'unexpected answer');\""
+        "node -e \"",
+        "const input = require('node:readline').createInterface({",
+        "input: process.stdin, output: process.stdout, terminal: false}); ",
+        "input.question('Description: ', text => {input.close(); ",
+        "console.log(text === 'abcdefgh'.repeat(60) + '!' ",
+        "? 'accepted once' : 'unexpected answer');});\""
     ));
-    h.wait_for("Release version");
-    h.enter("0.1.1");
-    h.wait_for("Release description:");
+    h.wait_for("\nDescription:");
     let notes = "abcdefgh".repeat(60);
     let paste = h.session.clipboard_input(&format!("{notes}x"), false);
     assert_eq!(paste, format!("{notes}x").as_bytes());
@@ -427,13 +425,70 @@ fn winsh_pasted_release_description_redraws_once_after_editing() {
     h.session.write(b"\x7f!".to_vec()).unwrap();
     h.wait_for("gh!");
     let screen = h.contents().replace('\n', "");
-    let (_, description) = screen.split_once("Release description: ").unwrap();
+    let (_, description) = screen.rsplit_once("Description: ").unwrap();
     assert_eq!(description.trim_end(), format!("{notes}!"));
     h.enter("");
     h.wait_for("\naccepted once");
     wait_for_prompt(&h);
     h.enter("exit 0");
     h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires Node.js, Vim and cargo build --workspace in the same target directory"]
+fn winsh_pasted_release_description_preserves_markdown() {
+    let h = Harness::shell(Path::new(""));
+    // Only load the questions. The release entry point performs real Git operations.
+    h.enter(concat!(
+        "node --input-type=module -e \"",
+        "import { prompt } from '../../scripts/release-prompt.mjs'; ",
+        "const {version, notes} = await prompt('0.1.0'); ",
+        "console.log(version === '0.1.1' && notes === '## Changes\\n\\n- First\\n- Second' ",
+        "? 'accepted once' : 'unexpected answer');\""
+    ));
+    h.wait_for("Release version");
+    h.enter("0.1.1");
+    h.wait_for("INSERT");
+    let paste = h
+        .session
+        .clipboard_input("## Changes\r\n\r\n- First\r\n- Second", false);
+    h.session.write(paste).unwrap();
+    h.wait_for("- Second");
+    h.session.write(vec![0x1b]).unwrap();
+    h.wait_for_screen("normal mode", |screen| {
+        !screen.contents().contains("INSERT")
+    });
+    h.enter(":wq");
+    h.wait_for("\naccepted once");
+    wait_for_prompt(&h);
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires Node.js, Vim and cargo build --workspace in the same target directory"]
+fn winsh_release_prompt_cancels_on_empty_or_aborted_notes() {
+    for (text, command) in [("   ", ":wq"), ("draft", ":cq")] {
+        let h = Harness::shell(Path::new(""));
+        h.enter(concat!(
+            "node --input-type=module -e \"",
+            "import { prompt } from '../../scripts/release-prompt.mjs'; ",
+            "await prompt('0.1.0').catch(error => console.log(error.message));\""
+        ));
+        h.wait_for("Release version");
+        h.enter("0.1.1");
+        h.wait_for("INSERT");
+        h.session.write(text.as_bytes().to_vec()).unwrap();
+        h.session.write(vec![0x1b]).unwrap();
+        h.wait_for_screen("normal mode", |screen| {
+            !screen.contents().contains("INSERT")
+        });
+        h.enter(command);
+        h.wait_for("Release cancelled.");
+        wait_for_prompt(&h);
+        h.enter("exit 0");
+        h.wait_for_exit(0);
+    }
 }
 
 #[test]

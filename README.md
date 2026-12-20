@@ -220,9 +220,14 @@ run the command from `master` instead.
 npm run release
 ~~~
 
-Enter an `X.Y.Z` version and a one-line release description. The script warns
+Enter an `X.Y.Z` version. The script warns
 if the version is equal to or lower than the current version. To retry a failed
 release, enter the same version. An existing `vX.Y.Z` tag blocks the release.
+
+Wait for Vim to open in insert mode, then type or paste the multiline Markdown
+description. Vim must be on your PATH. Press Esc, type `:wq` and press Enter
+to save and release. Use `:cq` to cancel, even if you already saved a draft.
+An empty description also cancels the release.
 
 Submitting the description commits the Cargo version and lockfile, or creates
 an empty commit for a same-version retry. The script switches to `release`

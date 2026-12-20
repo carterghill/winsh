@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 function validateVersion(next, current) {
@@ -13,29 +17,46 @@ function validateVersion(next, current) {
     }
 }
 
-export async function prompt(current) {
-    // Let the Windows console edit and echo the line. Readline's raw-mode
-    // editor can lose track of wrapped rows during a paste and redraw below them.
+async function promptVersion(current) {
     const input = createInterface({
         input: process.stdin,
         output: process.stdout,
         terminal: process.platform === 'win32' ? false : undefined,
     });
-    const lines = input[Symbol.asyncIterator]();
-    async function ask(question) {
-        input.setPrompt(question);
-        input.prompt();
-        const { value, done } = await lines.next();
-        if (done) throw new Error('Release cancelled.');
-        return value.trim();
-    }
     try {
-        const version = await ask(`Release version (X.Y.Z, current ${current}): `);
-        validateVersion(version, current);
-        const notes = await ask('Release description: ');
-        if (!notes) throw new Error('A release description is required.');
-        return { version, notes };
+        input.setPrompt(`Release version (X.Y.Z, current ${current}): `);
+        input.prompt();
+        for await (const line of input) return line.trim();
+        throw new Error('Release cancelled.');
     } finally {
         input.close();
     }
+}
+
+function editNotes() {
+    const dir = mkdtempSync(join(tmpdir(), 'winsh-release-'));
+    const file = join(dir, 'release.md');
+    try {
+        writeFileSync(file, '');
+        console.log('Paste your Markdown in Vim. Press Esc, then :wq to release or :cq to cancel.');
+        const { error, status } = spawnSync('vim', [
+            '-n', '-i', 'NONE', '--cmd', 'set encoding=utf-8',
+            '-c', 'set paste showmode', '-c', 'startinsert', file,
+        ], { stdio: 'inherit' });
+        if (error?.code === 'ENOENT') throw new Error('Install Vim and make sure vim is on PATH.');
+        if (error) throw error;
+        if (status !== 0) throw new Error('Release cancelled. Vim exited without confirming the description.');
+
+        const notes = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').trimEnd();
+        if (!notes) throw new Error('Release cancelled. A release description is required.');
+        return notes;
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+export async function prompt(current) {
+    const version = await promptVersion(current);
+    validateVersion(version, current);
+    return { version, notes: editNotes() };
 }

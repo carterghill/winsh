@@ -232,8 +232,9 @@ editor, set `WINSH_TEST_EDITOR` to its executable path and
 Run `cargo test -p winsh-terminal --lib external_editor_click_and_drag -- --ignored`.
 The test types into an empty composer and closes the session without submitting.
 
-The opt-in shell tests include pasting and editing a wrapped release description.
-This test needs Node.js on PATH and runs only the questions, without starting a release.
+The opt-in shell tests cover editing wrapped input in Node.js and pasting a
+multiline release description into Vim. These tests need Node.js and Vim on
+PATH and run only the prompts, without starting a release.
 The tests also cover suspending and resuming jobs, foreground input,
 Ctrl+C isolation, Tab completion, persistent command recall across terminal restarts,
 canceling multiline input, interrupting foreground programs and a native

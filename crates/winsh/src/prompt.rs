@@ -1,5 +1,6 @@
 //! Interactive zsh-style prompt expansion, independent of the terminal frontend.
 mod git;
+pub(crate) use git::StatusProbe;
 
 use crate::{Shell, ShellIo, expand, syntax};
 use chrono::{DateTime, Local, format::StrftimeItems};

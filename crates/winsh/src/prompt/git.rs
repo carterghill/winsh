@@ -5,7 +5,66 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{Arc, Mutex, mpsc},
+    thread,
+    time::{Duration, Instant},
 };
+
+const STATUS_BUDGET: Duration = Duration::from_millis(100);
+const RETRY_AFTER: Duration = Duration::from_secs(10);
+
+// Prompt substitutions run in temporary subshells. Share one outstanding
+// scan and its retry timer across those copies, independently for each tab.
+#[derive(Clone, Default)]
+pub(crate) struct StatusProbe(Arc<Mutex<ProbeState>>);
+
+#[derive(Default)]
+struct ProbeState {
+    pending: Option<mpsc::Receiver<Option<Info>>>,
+    slow: Option<(PathBuf, Instant)>,
+}
+
+#[derive(Debug)]
+struct Slow;
+
+impl StatusProbe {
+    fn run(
+        &self,
+        dir: &Path,
+        budget: Duration,
+        scan: impl FnOnce() -> Option<Info> + Send + 'static,
+    ) -> Result<Option<Info>, Slow> {
+        let mut state = self.0.try_lock().map_err(|_| Slow)?;
+        if let Some(pending) = &state.pending {
+            if matches!(pending.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                return Err(Slow);
+            }
+            // A late result may predate a commit, checkout or directory change.
+            state.pending = None;
+        }
+        if let Some((repo, when)) = &state.slow
+            && repo == dir
+            && when.elapsed() < RETRY_AFTER
+        {
+            return Err(Slow);
+        }
+        let (tx, rx) = mpsc::channel();
+        thread::Builder::new()
+            .spawn(move || {
+                let _ = tx.send(scan());
+            })
+            .map_err(|_| Slow)?;
+        match rx.recv_timeout(budget) {
+            Ok(info) => Ok(info),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                state.pending = Some(rx);
+                state.slow = Some((dir.to_owned(), Instant::now()));
+                Err(Slow)
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Ok(None),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Info {
@@ -18,10 +77,22 @@ pub(super) fn info(shell: &Shell) -> Info {
     let Some(dir) = git_dir(shell) else {
         return Info::default();
     };
-    status(shell).unwrap_or_else(|| Info {
-        branch: read_head(&dir).unwrap_or_default(),
-        ..Info::default()
-    })
+    let snapshot = shell.clone();
+    match shell
+        .prompt_git
+        .run(&dir, STATUS_BUDGET, move || status(&snapshot))
+    {
+        Ok(Some(info)) => info,
+        result => Info {
+            branch: read_head(&dir).unwrap_or_default(),
+            tracking: if result.is_err() {
+                " …".into()
+            } else {
+                String::new()
+            },
+            ..Info::default()
+        },
+    }
 }
 
 fn git_dir(shell: &Shell) -> Option<PathBuf> {
@@ -162,6 +233,45 @@ fn read_git_line(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slow_scan_does_not_queue_more_work_or_publish_stale_counts() {
+        let probe = StatusProbe::default();
+        let repo = Path::new("repo");
+        let other = Path::new("other");
+        let (release, wait) = mpsc::channel();
+        assert!(
+            probe
+                .clone()
+                .run(repo, Duration::ZERO, move || {
+                    wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                    Some(Info {
+                        changes: " !1".into(),
+                        ..Info::default()
+                    })
+                })
+                .is_err()
+        );
+        assert!(probe.run(other, STATUS_BUDGET, || None).is_err());
+        release.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Ok(info) = probe.run(other, Duration::from_secs(1), || None) {
+                assert!(info.is_none());
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::yield_now();
+        }
+        assert!(probe.run(repo, STATUS_BUDGET, || None).is_err());
+        probe.0.lock().unwrap().slow.as_mut().unwrap().1 -= RETRY_AFTER;
+        assert!(
+            probe
+                .run(repo, Duration::from_secs(1), || None)
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[test]
     fn porcelain_records_handle_renames_conflicts_and_upstream_counts() {

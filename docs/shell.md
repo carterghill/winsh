@@ -163,12 +163,18 @@ The default Powerline-style prompt connects a light OS badge, a teal directory,
 and a Git segment with chevrons. The path starts with `~` under your
 home directory and highlights the current folder in bold. Inside a repository
 the Git segment shows the current branch or the short commit ID for a detached HEAD.
-With Git on your PATH, each new prompt checks the working tree. The segment is
+With Git on your PATH, the prompt checks the working tree. The segment is
 green when clean and turns amber for local changes. For example, `main +1 !2 ?1`
 means one staged change, two unstaged changes, and one untracked entry. An
 untracked directory counts as one entry. Conflicted paths appear separately as
 `~N`. If the branch tracks an upstream, `↑N` and `↓N` show commits ahead and
 behind the locally known upstream.
+
+If Git takes longer than 100 ms, the prompt shows the branch with `…` in
+place of the counts. The green background in this case does not mean the tree
+is clean. Winsh waits at least 10 seconds before trying again in that repository
+and runs only one prompt scan at a time per session. Run `git status` for a
+full check at any time.
 
 The [starter winshrc](../crates/winsh/winshrc) defines the colors and icons in
 `winsh_powerline` and includes the original full-path `$` prompt as a commented option.

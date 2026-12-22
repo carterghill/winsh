@@ -56,6 +56,7 @@ pub(crate) struct ShellOptions {
 pub struct Shell {
     pub(crate) shell_pid: u32,
     pub(crate) jobs: crate::jobs::Jobs,
+    pub(crate) prompt_git: crate::prompt::StatusProbe,
     pub(crate) cwd: PathBuf,
     pub(crate) environment: Vec<(OsString, OsString)>,
     pub(crate) unassigned_exports: Vec<OsString>,
@@ -103,6 +104,7 @@ impl Shell {
         let mut shell = Self {
             shell_pid: std::process::id(),
             jobs: Default::default(),
+            prompt_git: Default::default(),
             cwd,
             environment: environment.into_iter().collect(),
             unassigned_exports: Vec::new(),

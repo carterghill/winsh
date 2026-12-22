@@ -54,6 +54,8 @@ pub(crate) struct ShellOptions {
 /// Explicit session state; the engine never changes the host cwd or environment.
 #[derive(Clone)]
 pub struct Shell {
+    #[cfg(windows)]
+    pub(crate) resume_update: bool,
     pub(crate) shell_pid: u32,
     pub(crate) jobs: crate::jobs::Jobs,
     pub(crate) prompt_git: crate::prompt::StatusProbe,
@@ -102,6 +104,8 @@ impl Shell {
         }
         platform::require_directory(&cwd)?;
         let mut shell = Self {
+            #[cfg(windows)]
+            resume_update: false,
             shell_pid: std::process::id(),
             jobs: Default::default(),
             prompt_git: Default::default(),

@@ -39,6 +39,8 @@ or wait. See docs/shell.md for details.";
 enum Mode {
     Input,
     JobWorker,
+    #[cfg(windows)]
+    Resume,
     Command(String, Vec<OsString>),
     Utility(Utility, Vec<OsString>),
     Script(OsString, Vec<OsString>),
@@ -52,6 +54,8 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Mode, &'static st
     };
     let mode = match first.to_str() {
         Some("--job-worker") => Mode::JobWorker,
+        #[cfg(windows)]
+        Some("--resume-update") => Mode::Resume,
         Some("-h" | "--help") => Mode::Help,
         Some("-V" | "--version") => Mode::Version,
         Some("--utility") => {
@@ -118,6 +122,15 @@ fn run() -> io::Result<i32> {
         _ => {}
     }
     let mut shell = Shell::new()?;
+    #[cfg(windows)]
+    let (mode, reply) = if matches!(mode, Mode::Resume) {
+        shell.resume_after_update(console::redirected_stdin()?)?;
+        (Mode::Input, Some(console::resume_terminal()?))
+    } else {
+        (mode, None)
+    };
+    #[cfg(not(windows))]
+    let reply: Option<std::fs::File> = None;
     shell.set_job_executable(env::current_exe()?);
     let mut streams = ShellIo::inherited();
     if matches!(mode, Mode::JobWorker) {
@@ -157,26 +170,49 @@ fn run() -> io::Result<i32> {
         Mode::Input => {
             if interactive {
                 shell.enable_interactive_jobs();
-                if let Outcome::Exit(status) = shell.load_interactive_profile(&mut streams)? {
+                if reply.is_none()
+                    && let Outcome::Exit(status) = shell.load_interactive_profile(&mut streams)?
+                {
                     return shell.finish(status, &mut streams);
                 }
             }
             if interactive && let Ok(label) = env::var("WINSH_DEV_BUILD") {
                 writeln!(io::stderr(), "winsh dev build {label}")?;
             }
-            input_loop(&mut shell, &mut streams, interactive)
+            let input = interactive::Input::new(interactive)?;
+            if let Some(mut pipe) = reply {
+                pipe.write_all(b"OK")?;
+            }
+            input_loop(&mut shell, &mut streams, interactive, input)
         }
+        #[cfg(windows)]
+        Mode::Resume => unreachable!(),
         Mode::Utility(..) | Mode::JobWorker | Mode::Help | Mode::Version => unreachable!(),
     }?;
     shell.finish(status, &mut streams)
 }
 
-fn input_loop(shell: &mut Shell, streams: &mut ShellIo, interactive: bool) -> io::Result<i32> {
-    let mut input = interactive::Input::new(interactive)?;
+fn input_loop(
+    shell: &mut Shell,
+    streams: &mut ShellIo,
+    interactive: bool,
+    mut input: interactive::Input,
+) -> io::Result<i32> {
     let mut pending = String::new();
     loop {
         if interactive && pending.is_empty() {
             shell.report_finished_jobs(streams)?;
+            #[cfg(windows)]
+            match shell.take_update_state() {
+                Ok(Some(state)) => match handoff(&state) {
+                    // The new shell already ran EXIT traps. Keep the original
+                    // process alive until then because ConPTY tracks its PID.
+                    Ok(status) => std::process::exit(status),
+                    Err(error) => eprintln!("Keeping this shell open: {error}"),
+                },
+                Err(error) => eprintln!("Keeping this shell open: {error}"),
+                Ok(None) => {}
+            }
             if let Outcome::Exit(code) = shell.run_precmd(streams)? {
                 return Ok(code);
             }
@@ -237,4 +273,35 @@ fn input_loop(shell: &mut Shell, streams: &mut ShellIo, interactive: bool) -> io
         }
         pending.clear();
     }
+}
+
+#[cfg(windows)]
+fn handoff(state: &[u8]) -> io::Result<i32> {
+    use std::{
+        io::Read,
+        process::{Command, Stdio},
+    };
+    let mut child = Command::new(env::current_exe()?)
+        .arg("--resume-update")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let ready = (|| -> io::Result<()> {
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(&(state.len() as u64).to_le_bytes())?;
+        input.write_all(state)?;
+        drop(input);
+        let mut ack = [0; 2];
+        child.stdout.take().unwrap().read_exact(&mut ack)?;
+        if &ack != b"OK" {
+            return Err(io::Error::other("updated shell did not start"));
+        }
+        Ok(())
+    })();
+    if let Err(error) = ready {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
+    Ok(child.wait()?.code().unwrap_or(1))
 }

@@ -52,8 +52,8 @@ backslashes: `cd 'C:\Program Files'`. Native programs on PATH run by name;
 use `./program.exe` for a program in the current directory.
 
 Run `version` to see your Winsh version. On Windows, run `update` to check
-GitHub for a newer stable release. Winsh asks before downloading and
-starting the matching AMD64 or ARM64 installer. [Updating Winsh](docs/shell.md#updating-winsh)
+GitHub for a newer stable release and install it in the terminal. Your windows
+and tabs stay open. [Updating Winsh](docs/shell.md#updating-winsh)
 
 On Windows, install Python 3 from the winsh prompt using WinGet, the package
 manager that ships with App Installer.
@@ -237,6 +237,7 @@ including any unpushed commits. It then switches back to your starting branch.
 It requires push access to both branches and never force-pushes.
 
 The [Release workflow](.github/workflows/release.yml) builds both installers
+and the matching standalone shell and terminal executables for in-place updates
 on Windows and publishes them on GitHub under `vX.Y.Z`, using the commit body
 as the release description. Check GitHub Actions for the result.
 

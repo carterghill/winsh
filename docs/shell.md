@@ -65,19 +65,25 @@ passed through `-c` are preserved as supplied.
 
 Run `update` in a Windows winsh prompt. It checks the 100 most recent
 [GitHub releases](https://github.com/carterghill/winsh/releases) using
-Windows' `curl.exe` and offers the highest stable version newer than the
-one shown by `version`. It shows the release description when available.
-An AMD64 build always requests the AMD64 installer,
-even when running under emulation on ARM64. An ARM64 build requests ARM64.
+Windows' `curl.exe` and installs the newest stable version without opening
+Setup or asking for confirmation. Winsh downloads the shell and terminal
+for its build architecture (AMD64 or ARM64), checks both sizes and SHA-256
+digests against GitHub's release metadata, then replaces the executables
+beside each other in the current installation. The directory must be writable.
 
-Type `y` or `yes` to download the installer. Press Enter to decline.
-Winsh checks the file size and SHA-256 digest against GitHub's release
-metadata before starting Setup. Save your work and close all Winsh windows
-before continuing in Setup, then reopen Winsh and run `version`.
+The current tab switches to the new shell at the next prompt, keeping your
+directory, variables, functions, aliases and saved history. Run `version`
+to see which shell is running. If the tab has jobs, it keeps its current
+shell until the job list is empty. Use `wait` to collect finished jobs.
+Other tabs keep running undisturbed. New tabs use the new shell immediately.
+The terminal interface updates when you next open a window.
+
+Versions that still launch Setup need one final installer upgrade to get
+the in-place updater.
 
 Redirecting input or output makes `update` check only. The command returns
-0 when the check succeeds, you decline, or Setup starts. A failed check,
-download, verification, or launch returns 1. Invalid arguments return 2.
+0 on a successful check or installation. A failed check, download,
+verification or installation returns 1. Invalid arguments return 2.
 
 ## Installing Windows packages
 

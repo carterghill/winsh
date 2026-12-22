@@ -1,19 +1,19 @@
-//! Windows self-update using the two Inno Setup assets published by release.yml.
+//! Install verified release binaries without closing any terminals.
 use std::{
     env,
     ffi::OsString,
     fs,
     io::{self, IsTerminal},
-    os::windows::{ffi::OsStringExt, process::CommandExt},
-    path::PathBuf,
-    process::{Command, Stdio},
+    os::windows::{ffi::OsStringExt, fs::OpenOptionsExt},
+    path::{Path, PathBuf},
+    process::Command,
 };
 
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use windows_sys::Win32::System::{
-    SystemInformation::GetSystemDirectoryW, Threading::CREATE_BREAKAWAY_FROM_JOB,
+use windows_sys::Win32::{
+    Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE, System::SystemInformation::GetSystemDirectoryW,
 };
 
 use crate::ShellIo;
@@ -21,7 +21,7 @@ use crate::ShellIo;
 const RELEASES: &str = "https://api.github.com/repos/carterghill/winsh/releases?per_page=100";
 const DOWNLOAD: &str = "https://github.com/carterghill/winsh/releases/download";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
-const MAX_INSTALLER: u64 = 64 * 1024 * 1024;
+const MAX_BINARY: u64 = 64 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct Release {
@@ -51,38 +51,47 @@ fn latest(releases: Vec<Release>) -> Option<(Version, Release)> {
         .max_by(|(a, _), (b, _)| a.cmp_precedence(b))
 }
 
-fn installer<'a>(release: &'a Release, version: &Version, target: &str) -> io::Result<&'a Asset> {
+fn binary<'a>(
+    release: &'a Release,
+    version: &Version,
+    target: &str,
+    program: &str,
+) -> io::Result<&'a Asset> {
     // Use the binary target even when Windows is emulating x64 on ARM64.
     let arch = match target {
         "x86_64" => "amd64",
         "aarch64" => "arm64",
         _ => return Err(io::Error::other("unsupported winsh architecture")),
     };
-    let name = format!("winsh-{version}-{arch}-setup.exe");
-    let installer = release
+    let name = format!("{program}-{version}-{arch}.exe");
+    let binary = release
         .assets
         .iter()
         .find(|a| a.name == name)
         .ok_or_else(|| io::Error::other(format!("release is missing {name}")))?;
-    let valid_digest = installer
+    let valid_digest = binary
         .digest
         .as_deref()
         .and_then(|d| d.strip_prefix("sha256:"))
         .is_some_and(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
-    if !(1..=MAX_INSTALLER).contains(&installer.size) || !valid_digest {
+    if !(1..=MAX_BINARY).contains(&binary.size) || !valid_digest {
         return Err(io::Error::other(format!(
             "missing or invalid checksum or size for {name}"
         )));
     }
-    Ok(installer)
+    Ok(binary)
 }
 
-pub(crate) fn run(args: &[OsString], io: &mut ShellIo) -> io::Result<i32> {
+pub(crate) fn run(
+    shell: &mut crate::Shell,
+    args: &[OsString],
+    io: &mut ShellIo,
+) -> io::Result<i32> {
     match args {
         [] => {}
         [arg] if arg == "-h" || arg == "--help" => {
             io.out(format_args!(
-                "Usage: update\nCheck GitHub for a newer winsh version and prompt before downloading its installer.\n"
+                "Usage: update\nCheck GitHub for a newer winsh version and install it in place without closing open terminals.\n"
             ))?;
             return Ok(0);
         }
@@ -94,10 +103,15 @@ pub(crate) fn run(args: &[OsString], io: &mut ShellIo) -> io::Result<i32> {
 
     io.out(format_args!("Checking GitHub for winsh updates...\n"))?;
     let metadata = fetch(RELEASES, 4 * 1024 * 1024, 15)?;
-    check(&metadata, CURRENT, io)
+    check(&metadata, CURRENT, io, shell)
 }
 
-fn check(metadata: &[u8], current: &str, io: &mut ShellIo) -> io::Result<i32> {
+fn check(
+    metadata: &[u8],
+    current: &str,
+    io: &mut ShellIo,
+    shell: &mut crate::Shell,
+) -> io::Result<i32> {
     let releases = serde_json::from_slice(metadata)
         .map_err(|_| io::Error::other("invalid release response from GitHub"))?;
     let Some((version, release)) = latest(releases) else {
@@ -109,12 +123,15 @@ fn check(metadata: &[u8], current: &str, io: &mut ShellIo) -> io::Result<i32> {
         io.out(format_args!("winsh {current} is up to date.\n"))?;
         return Ok(0);
     }
-    let asset = installer(&release, &version, env::consts::ARCH)?;
+    let exe = env::current_exe()?;
+    let terminal = exe.with_file_name("winsh-terminal.exe");
+    let shell_asset = binary(&release, &version, env::consts::ARCH, "winsh")?;
+    let terminal_asset = binary(&release, &version, env::consts::ARCH, "winsh-terminal")?;
     io.out(format_args!(
-        "winsh {version} is available (installed: {current}).\n"
+        "winsh {version} is available (running: {current}).\n"
     ))?;
     // The release script records a one-line description. Never let remote
-    // control characters change the terminal or the confirmation prompt.
+    // control characters change the terminal or the prompt.
     if let Some(line) = release
         .body
         .as_deref()
@@ -133,32 +150,57 @@ fn check(metadata: &[u8], current: &str, io: &mut ShellIo) -> io::Result<i32> {
         ))?;
         return Ok(0);
     }
-    io.out(format_args!("Download and run {}? [y/N] ", asset.name))?;
-    io.output().flush()?;
-    let mut answer = String::new();
-    io::stdin().read_line(&mut answer)?;
-    if !confirmed(&answer) {
-        io.out(format_args!("Update cancelled.\n"))?;
-        return Ok(0);
+    if exe.file_name() != Some("winsh.exe".as_ref()) || !terminal.is_file() {
+        return Err(io::Error::other(
+            "update requires winsh.exe beside winsh-terminal.exe",
+        ));
     }
-
+    let dir = exe.parent().unwrap();
+    let _lock = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .open(dir.join(".winsh-update.lock"))
+        .map_err(|e| io::Error::other(format!("cannot lock installation for update: {e}")))?;
+    // A different tab may already have upgraded this installation.
+    let installed = Command::new(&exe).arg("--version").output()?;
+    let installed = std::str::from_utf8(&installed.stdout)
+        .ok()
+        .and_then(|s| s.trim().strip_prefix("winsh "))
+        .and_then(|s| Version::parse(s).ok())
+        .filter(|_| installed.status.success())
+        .ok_or_else(|| io::Error::other("cannot determine installed winsh version"))?;
+    if version.cmp_precedence(&installed).is_gt() {
+        let stage = tempfile::Builder::new().prefix(".winsh-").tempdir_in(dir)?;
+        for (asset, name) in [
+            (shell_asset, "winsh.exe"),
+            (terminal_asset, "winsh-terminal.exe"),
+        ] {
+            io.out(format_args!(
+                "Downloading and verifying {}...\n",
+                asset.name
+            ))?;
+            let url = format!("{DOWNLOAD}/{}/{}", release.tag_name, asset.name);
+            let bytes = fetch(&url, asset.size, 180)?;
+            verify(asset, &bytes)?;
+            fs::write(stage.path().join(name), bytes)?;
+        }
+        install(stage.path(), &exe, &terminal)?;
+        io.out(format_args!("Installed winsh {version}.\n"))?;
+    } else {
+        io.out(format_args!("winsh {installed} is already installed.\n"))?;
+    }
     io.out(format_args!(
-        "Downloading and verifying {}...\n",
-        asset.name
+        "New tabs use the updated shell. Terminal changes apply to new windows.\n"
     ))?;
-    let url = format!("{DOWNLOAD}/{}/{}", release.tag_name, asset.name);
-    let bytes = fetch(&url, asset.size, 180)?;
-    verify(asset, &bytes)?;
-    launch(&asset.name, &bytes)?;
-    io.out(format_args!(
-        "Setup started. Close all winsh windows before continuing in Setup.\n"
-    ))?;
+    shell.resume_update = true;
+    if shell.has_update_blocking_jobs() {
+        io.out(format_args!(
+            "This tab will switch shells once its job list is empty.\n"
+        ))?;
+    }
     Ok(0)
-}
-
-fn confirmed(answer: &str) -> bool {
-    let answer = answer.trim();
-    answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
 }
 
 fn verify(asset: &Asset, bytes: &[u8]) -> io::Result<()> {
@@ -170,7 +212,7 @@ fn verify(asset: &Asset, bytes: &[u8]) -> io::Result<()> {
             .is_some_and(|d| d.eq_ignore_ascii_case(&digest))
     {
         return Err(io::Error::other(
-            "installer verification failed, update cancelled",
+            "binary verification failed, update cancelled",
         ));
     }
     Ok(())
@@ -227,22 +269,57 @@ fn fetch(url: &str, limit: u64, timeout: u32) -> io::Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-fn launch(name: &str, bytes: &[u8]) -> io::Result<()> {
-    let dir = tempfile::Builder::new().prefix("winsh-update-").tempdir()?;
-    let path = dir.path().join(name);
-    fs::write(&path, bytes)?;
-    // Setup must outlive the terminal's session job to replace the open executables.
-    Command::new(&path)
-        .arg("/NORESTART")
-        .current_dir(dir.path())
-        .creation_flags(CREATE_BREAKAWAY_FROM_JOB)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| io::Error::other(format!("could not start Setup: {e}")))?;
-    // Inno Setup still needs the file after this process exits.
-    let _ = dir.keep();
+// Running Windows images can be renamed but not overwritten. Keep their
+// backups outside the temporary directory so even a failed rollback leaves
+// the original files available. Publish the shell (our version marker) last.
+fn install(stage: &Path, exe: &Path, terminal: &Path) -> io::Result<()> {
+    let dir = exe.parent().unwrap();
+    let old = dir.join(".winsh-previous");
+    fs::create_dir_all(&old)?;
+    for entry in fs::read_dir(&old)?.flatten() {
+        let name = entry.file_name();
+        if let Some(id) = name
+            .to_str()
+            .and_then(|s| s.strip_suffix(".old"))
+            .and_then(|s| {
+                s.strip_prefix("shell-")
+                    .or_else(|| s.strip_prefix("terminal-"))
+            })
+            && id.parse::<u32>().is_ok()
+        {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    let pid = std::process::id();
+    let previous = old.join(format!("terminal-{pid}.old"));
+    let previous_shell = old.join(format!("shell-{pid}.old"));
+    swap(&stage.join("winsh-terminal.exe"), terminal, &previous)?;
+    if let Err(error) = swap(&stage.join("winsh.exe"), exe, &previous_shell) {
+        fs::rename(&previous, terminal).map_err(|rollback| {
+            io::Error::other(format!(
+                "shell update failed: {error}, terminal rollback from {} failed: {rollback}",
+                previous.display()
+            ))
+        })?;
+        return Err(error);
+    }
+    // Windows may retain the mappings until the last old window closes.
+    let _ = fs::remove_file(previous);
+    let _ = fs::remove_file(previous_shell);
+    Ok(())
+}
+
+fn swap(source: &Path, dest: &Path, backup: &Path) -> io::Result<()> {
+    fs::rename(dest, backup)?;
+    if let Err(error) = fs::rename(source, dest) {
+        fs::rename(backup, dest).map_err(|rollback| {
+            io::Error::other(format!(
+                "update failed: {error}, rollback from {} failed: {rollback}",
+                backup.display()
+            ))
+        })?;
+        return Err(error);
+    }
     Ok(())
 }
 
@@ -258,9 +335,11 @@ mod tests {
         {"tag_name":"nightly","draft":false,"prerelease":false,"assets":[]},
         {"tag_name":"1.9.0","draft":false,"prerelease":false,"assets":[]},
         {"tag_name":"v1.10.0","draft":false,"prerelease":false,"body":"Faster startup\u001b\n","assets":[
-            {"name":"winsh-1.10.0-arm64-setup.exe","size":3,
+            {"name":"winsh-1.10.0-arm64.exe","size":3,
              "digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
-            {"name":"winsh-1.10.0-amd64-setup.exe","size":3,
+            {"name":"winsh-terminal-1.10.0-arm64.exe","size":3,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+            {"name":"winsh-terminal-1.10.0-amd64.exe","size":3,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+            {"name":"winsh-1.10.0-amd64.exe","size":3,
              "digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
         ]}
     ]"#;
@@ -268,7 +347,9 @@ mod tests {
     fn report(metadata: &[u8], current: &str) -> io::Result<String> {
         let mut output = tempfile::tempfile()?;
         let mut io = ShellIo::inherited().with_stdout(output.try_clone()?);
-        assert_eq!(check(metadata, current, &mut io)?, 0);
+        let mut shell = crate::Shell::new()?;
+        assert_eq!(check(metadata, current, &mut io, &mut shell)?, 0);
+        assert!(!shell.resume_update);
         output.rewind()?;
         let mut result = String::new();
         output.read_to_string(&mut result)?;
@@ -297,38 +378,92 @@ mod tests {
         let (version, mut release) =
             latest(serde_json::from_slice(RELEASES_JSON).unwrap()).unwrap();
         for (target, arch) in [("aarch64", "arm64"), ("x86_64", "amd64")] {
-            assert_eq!(
-                installer(&release, &version, target).unwrap().name,
-                format!("winsh-1.10.0-{arch}-setup.exe")
-            );
+            for program in ["winsh", "winsh-terminal"] {
+                assert_eq!(
+                    binary(&release, &version, target, program).unwrap().name,
+                    format!("{program}-1.10.0-{arch}.exe")
+                );
+            }
         }
-        assert!(installer(&release, &version, "x86").is_err());
+        assert!(binary(&release, &version, "x86", "winsh").is_err());
         release.assets.pop();
-        assert!(installer(&release, &version, "x86_64").is_err());
-        release.assets[0].name = "winsh-1.9.0-arm64-setup.exe".into();
-        assert!(installer(&release, &version, "aarch64").is_err());
+        assert!(binary(&release, &version, "x86_64", "winsh").is_err());
+        release.assets[0].name = "winsh-1.9.0-arm64.exe".into();
+        assert!(binary(&release, &version, "aarch64", "winsh").is_err());
     }
 
     #[test]
     fn download_must_match_size_and_github_digest() {
         let (version, mut release) =
             latest(serde_json::from_slice(RELEASES_JSON).unwrap()).unwrap();
-        let asset = installer(&release, &version, "aarch64").unwrap();
+        let asset = binary(&release, &version, "aarch64", "winsh").unwrap();
         verify(asset, b"abc").unwrap();
         assert!(verify(asset, b"xyz").is_err());
         release.assets[0].size = 4;
         assert!(verify(&release.assets[0], b"abc").is_err());
         release.assets[0].digest = None;
-        assert!(installer(&release, &version, "aarch64").is_err());
+        assert!(binary(&release, &version, "aarch64", "winsh").is_err());
     }
 
     #[test]
-    fn only_an_explicit_yes_confirms() {
-        for yes in ["Y\r\n", "yes", " Yes "] {
-            assert!(confirmed(yes));
-        }
-        for no in ["", "\r\n", "n", "no", "yes please"] {
-            assert!(!confirmed(no));
-        }
+    fn session_state_survives_one_handoff() {
+        use std::io::Write;
+        let mut shell = crate::Shell::new().unwrap();
+        let mut streams = ShellIo::inherited();
+        shell
+            .run(
+                "x=hello; export y=world; f() { echo \"$x $y\"; }; alias a=f; trap 'echo bye' EXIT",
+                &mut streams,
+            )
+            .unwrap();
+        shell.resume_update = true;
+        let state = shell.take_update_state().unwrap().unwrap();
+        assert!(shell.take_update_state().unwrap().is_none());
+        let mut input = tempfile::tempfile().unwrap();
+        input
+            .write_all(&(state.len() as u64).to_le_bytes())
+            .unwrap();
+        input.write_all(&state).unwrap();
+        input.rewind().unwrap();
+        let mut next = crate::Shell::new().unwrap();
+        next.resume_after_update(input).unwrap();
+        assert_eq!(next.cwd(), shell.cwd());
+        assert_eq!(next.traps.actions, shell.traps.actions);
+        assert!(next.aliases.contains_key("a"));
+        let mut output = tempfile::tempfile().unwrap();
+        next.run("f", &mut streams.with_stdout(output.try_clone().unwrap()))
+            .unwrap();
+        output.rewind().unwrap();
+        let mut result = String::new();
+        output.read_to_string(&mut result).unwrap();
+        assert_eq!(result.trim(), "hello world");
+    }
+
+    #[test]
+    fn replace_running_image_and_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let stage = tempfile::tempdir_in(dir.path()).unwrap();
+        let exe = dir.path().join("winsh.exe");
+        let terminal = dir.path().join("winsh-terminal.exe");
+        fs::write(&exe, b"original").unwrap();
+        fs::write(&terminal, b"old").unwrap();
+        fs::write(stage.path().join("winsh-terminal.exe"), b"new").unwrap();
+        assert!(install(stage.path(), &exe, &terminal).is_err());
+        assert_eq!(fs::read(&terminal).unwrap(), b"old");
+        assert_eq!(fs::read(&exe).unwrap(), b"original");
+        fs::copy(system_curl().unwrap(), &exe).unwrap();
+        let mut child = Command::new(&exe)
+            .args(["--disable", "--config", "-"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        fs::write(stage.path().join("winsh.exe"), b"new").unwrap();
+        fs::write(stage.path().join("winsh-terminal.exe"), b"new").unwrap();
+        let result = install(stage.path(), &exe, &terminal);
+        let _ = child.kill();
+        child.wait().unwrap();
+        result.unwrap();
+        assert_eq!(fs::read(exe).unwrap(), b"new");
+        assert_eq!(fs::read(terminal).unwrap(), b"new");
     }
 }

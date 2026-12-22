@@ -47,6 +47,7 @@ pub fn read_line_unbuffered(input: &mut File, line: &mut String) -> io::Result<u
 #[cfg(windows)]
 pub use windows::{
     Handler, advertise_prompt, advertise_selection, notify_copy, read_line, report_directory,
+    resume_terminal,
 };
 
 #[cfg(windows)]
@@ -68,6 +69,26 @@ mod windows {
             STD_INPUT_HANDLE, SetConsoleCtrlHandler, SetConsoleTitleW,
         },
     };
+
+    // The bootstrap pipes carry session state and a startup acknowledgement.
+    // Switch back to the same console before the line editor opens its handles.
+    pub fn resume_terminal() -> io::Result<std::fs::File> {
+        use std::{
+            fs::File,
+            os::windows::io::{AsHandle, IntoRawHandle},
+        };
+        use windows_sys::Win32::System::Console::{STD_OUTPUT_HANDLE, SetStdHandle};
+        let reply = File::from(io::stdout().as_handle().try_clone_to_owned()?);
+        for (kind, name) in [(STD_INPUT_HANDLE, "CONIN$"), (STD_OUTPUT_HANDLE, "CONOUT$")] {
+            let file = File::options().read(true).write(true).open(name)?;
+            // SAFETY: on success the handle remains open for the process lifetime.
+            if unsafe { SetStdHandle(kind, file.as_raw_handle()) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let _ = file.into_raw_handle();
+        }
+        Ok(reply)
+    }
 
     fn terminal_event(suffix: &str) -> Option<OwnedHandle> {
         let mut name = std::env::var_os("WINSH_TERMINAL_STOP_EVENT")?;

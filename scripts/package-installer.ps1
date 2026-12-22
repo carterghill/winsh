@@ -25,6 +25,11 @@ foreach ($target in $targets) {
     cargo build --locked --workspace --bins --release --target $target.Triple --target-dir target
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    New-Item -ItemType Directory -Force -Path dist | Out-Null
+    foreach ($program in 'winsh', 'winsh-terminal') {
+        Copy-Item -LiteralPath "target\$($target.Triple)\release\$program.exe" `
+            -Destination "dist\$program-$($shell.version)-$($target.Name).exe" -Force
+    }
     & $compiler "/DAppVersion=$($shell.version)" "/DAppArch=$($target.Name)" `
         "/DRustTarget=$($target.Triple)" "/DInnoArch=$($target.InnoArch)" 'windows\installer.iss'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

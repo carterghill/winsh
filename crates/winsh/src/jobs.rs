@@ -226,6 +226,12 @@ impl Drop for Job {
 
 #[derive(Serialize, Deserialize)]
 enum Task {
+    #[cfg(windows)]
+    Resume {
+        cwd: OsString,
+        environment: Vec<(OsString, OsString)>,
+        sequence: u32,
+    },
     List(AndOr),
     Pipeline(ScriptPipeline),
     Program {
@@ -234,7 +240,7 @@ enum Task {
         relay_input: bool,
     },
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 enum Input {
     Empty,
     Closed,
@@ -355,30 +361,9 @@ impl Shell {
                 self.set_env(name, value);
             }
         }
-        self.variables = request.variables;
-        self.attributes = request.attributes;
-        self.unassigned_exports = request.unassigned_exports;
-        self.options = request.options;
-        self.ignore_errexit = request.ignore_errexit;
-        self.functions = request.functions;
-        self.aliases = request.aliases;
-        self.set_arguments(request.arg0, request.args);
-        self.option_scan = request.option_scan;
-        self.traps.inherit(request.trap_listing);
-        self.last_status = request.status;
-        self.jobs.last_pid = request.last_pid;
-        self.shell_pid = request.shell_pid;
-        self.jobs.sequence = request.listings.iter().map(|l| l.id).max().unwrap_or(0);
-        self.jobs.inherited = request.listings;
-        self.jobs.selection = request.selection;
-        self.source_depth = request.source_depth;
-        self.function_depth = request.function_depth;
-        self.loop_depth = request.loop_depth;
-        if self.function_depth != 0 {
-            self.scopes.push(BTreeMap::new());
-        }
-        self.utility_executable = request.utilities;
-        let status = match request.task {
+        let status = match self.restore_request(request) {
+            #[cfg(windows)]
+            Task::Resume { .. } => return Err(io::Error::other("expected a job")),
             Task::List(list) => Ok(self
                 .execute_script(&Script { lists: vec![list] }, &mut streams)?
                 .status()),
@@ -476,6 +461,141 @@ impl Shell {
         };
         Ok(self.record(Outcome::Continue(status)))
     }
+    fn request(&self, task: Task, input: Input) -> Request {
+        let shell_task = !matches!(task, Task::Program { .. });
+        Request {
+            task,
+            input,
+            variables: if shell_task {
+                self.variables.clone()
+            } else {
+                BTreeMap::new()
+            },
+            functions: if shell_task {
+                self.functions.clone()
+            } else {
+                BTreeMap::new()
+            },
+            aliases: if shell_task {
+                self.aliases.clone()
+            } else {
+                BTreeMap::new()
+            },
+            args: self.positional.clone(),
+            attributes: if shell_task {
+                self.attributes.clone()
+            } else {
+                BTreeMap::new()
+            },
+            unassigned_exports: self.unassigned_exports.clone(),
+            options: self.options,
+            ignore_errexit: self.ignore_errexit,
+            arg0: self.arg0.clone(),
+            option_scan: self.option_scan.clone(),
+            trap_listing: if shell_task {
+                self.traps.listing().clone()
+            } else {
+                BTreeMap::new()
+            },
+            status: self.last_status,
+            last_pid: self.jobs.last_pid,
+            shell_pid: self.shell_pid,
+            listings: if shell_task {
+                self.jobs.listings()
+            } else {
+                Vec::new()
+            },
+            selection: if shell_task {
+                self.jobs.selection.clone()
+            } else {
+                Vec::new()
+            },
+            source_depth: self.source_depth,
+            function_depth: self.function_depth,
+            loop_depth: self.loop_depth,
+            utilities: self.utility_executable.clone(),
+        }
+    }
+
+    fn restore_request(&mut self, request: Request) -> Task {
+        self.variables = request.variables;
+        self.attributes = request.attributes;
+        self.unassigned_exports = request.unassigned_exports;
+        self.options = request.options;
+        self.ignore_errexit = request.ignore_errexit;
+        self.functions = request.functions;
+        self.aliases = request.aliases;
+        self.set_arguments(request.arg0, request.args);
+        self.option_scan = request.option_scan;
+        #[cfg(windows)]
+        if matches!(request.task, Task::Resume { .. }) {
+            self.traps.actions = request.trap_listing;
+        } else {
+            self.traps.inherit(request.trap_listing);
+        }
+        #[cfg(not(windows))]
+        self.traps.inherit(request.trap_listing);
+        self.last_status = request.status;
+        self.jobs.last_pid = request.last_pid;
+        self.shell_pid = request.shell_pid;
+        self.jobs.sequence = request.listings.iter().map(|l| l.id).max().unwrap_or(0);
+        self.jobs.inherited = request.listings;
+        self.jobs.selection = request.selection;
+        self.source_depth = request.source_depth;
+        self.function_depth = request.function_depth;
+        self.loop_depth = request.loop_depth;
+        if self.function_depth != 0 {
+            self.scopes.push(BTreeMap::new());
+        }
+        self.utility_executable = request.utilities;
+        request.task
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn has_update_blocking_jobs(&self) -> bool {
+        !self.jobs.entries.is_empty() || !self.jobs.inherited.is_empty()
+    }
+
+    #[cfg(windows)]
+    #[doc(hidden)]
+    pub fn take_update_state(&mut self) -> io::Result<Option<Vec<u8>>> {
+        if !self.resume_update || self.has_update_blocking_jobs() {
+            return Ok(None);
+        }
+        self.resume_update = false;
+        let request = self.request(
+            Task::Resume {
+                cwd: self.cwd.clone().into_os_string(),
+                environment: self.environment.clone(),
+                sequence: self.jobs.sequence,
+            },
+            Input::Terminal,
+        );
+        Ok(Some(serde_json::to_vec(&request)?))
+    }
+
+    #[cfg(windows)]
+    #[doc(hidden)]
+    pub fn resume_after_update(&mut self, input: File) -> io::Result<()> {
+        let request = thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || Request::read(input))?
+            .join()
+            .map_err(|_| io::Error::other("could not decode shell state"))??;
+        let Task::Resume {
+            cwd,
+            environment,
+            sequence,
+        } = self.restore_request(request)
+        else {
+            return Err(io::Error::other("expected a shell session"));
+        };
+        self.cwd = cwd.into();
+        self.environment = environment;
+        self.jobs.sequence = sequence;
+        Ok(())
+    }
+
     fn start_job(
         &self,
         task: Task,
@@ -556,59 +676,7 @@ impl Shell {
             Input::Empty
         };
         let keep_input = matches!(input, Input::Pipe);
-        let shell_task = !matches!(task, Task::Program { .. });
-        let request = Request {
-            task,
-            input,
-            variables: if shell_task {
-                self.variables.clone()
-            } else {
-                BTreeMap::new()
-            },
-            functions: if shell_task {
-                self.functions.clone()
-            } else {
-                BTreeMap::new()
-            },
-            aliases: if shell_task {
-                self.aliases.clone()
-            } else {
-                BTreeMap::new()
-            },
-            args: self.positional.clone(),
-            attributes: if shell_task {
-                self.attributes.clone()
-            } else {
-                BTreeMap::new()
-            },
-            unassigned_exports: self.unassigned_exports.clone(),
-            options: self.options,
-            ignore_errexit: self.ignore_errexit,
-            arg0: self.arg0.clone(),
-            option_scan: self.option_scan.clone(),
-            trap_listing: if shell_task {
-                self.traps.listing().clone()
-            } else {
-                BTreeMap::new()
-            },
-            status: self.last_status,
-            last_pid: self.jobs.last_pid,
-            shell_pid: self.shell_pid,
-            listings: if shell_task {
-                self.jobs.listings()
-            } else {
-                Vec::new()
-            },
-            selection: if shell_task {
-                self.jobs.selection.clone()
-            } else {
-                Vec::new()
-            },
-            source_depth: self.source_depth,
-            function_depth: self.function_depth,
-            loop_depth: self.loop_depth,
-            utilities: self.utility_executable.clone(),
-        };
+        let request = self.request(task, input);
         let bytes = serde_json::to_vec(&request)?;
         writer.write_all(&(bytes.len() as u64).to_le_bytes())?;
         writer.write_all(&bytes)?;

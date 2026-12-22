@@ -40,6 +40,125 @@ pub(super) struct Layout {
 
 const SLIDE_TIME: Duration = Duration::from_millis(180);
 
+pub(super) struct TabDrag {
+    index: usize,
+    origin: i32,
+    offset: i32,
+    threshold: i32,
+    pub moving: bool,
+    pointer: i32,
+    scroll_at: Instant,
+}
+
+impl super::State {
+    pub(super) fn begin_tab_drag(&mut self, index: usize, x: i32) {
+        if self.tabs.len() < 2 {
+            return;
+        }
+        let Some((_, r)) = self
+            .layout
+            .items
+            .iter()
+            .find(|(c, _)| *c == Control::Tab(index))
+        else {
+            return;
+        };
+        // SAFETY: this only queries the system drag distance.
+        let threshold = unsafe { super::GetSystemMetricsForDpi(super::SM_CXDRAG, self.dpi) };
+        self.tab_drag = Some(TabDrag {
+            index,
+            origin: x,
+            offset: x - r.left,
+            threshold: threshold.max(1),
+            moving: false,
+            pointer: x,
+            scroll_at: Instant::now(),
+        });
+    }
+
+    pub(super) fn scroll_tab_drag(&mut self, now: Instant) -> bool {
+        let Some(drag) = &self.tab_drag else {
+            return false;
+        };
+        let [left, right] = self.layout.strip_edges();
+        let can_scroll = (drag.pointer < left && self.layout.first > 0)
+            || (drag.pointer >= right && self.layout.end < self.tabs.len());
+        drag.moving && can_scroll && now >= drag.scroll_at && self.drag_tab(drag.pointer, now)
+    }
+
+    pub(super) fn drag_tab(&mut self, x: i32, now: Instant) -> bool {
+        let Some(drag) = &mut self.tab_drag else {
+            return false;
+        };
+        if !drag.moving && (x - drag.origin).abs() < drag.threshold {
+            return false;
+        }
+        let from = drag.index;
+        let mut layout = Layout::new(
+            self.dpi,
+            self.layout.width,
+            self.tabs.len(),
+            from,
+            self.layout.first,
+            self.maximized,
+        );
+        let [left, right] = layout.strip_edges();
+        let width = (right - left) / (layout.end - layout.first) as i32;
+        if width <= 0 {
+            return false;
+        }
+        // Move when the dragged tab's center crosses a slot boundary.
+        let floating = (x - drag.offset).clamp(left, right - width);
+        let mut to = layout.first + ((floating - left + width / 2) / width) as usize;
+        if !drag.moving || (left..right).contains(&x) {
+            drag.scroll_at = now + SLIDE_TIME;
+        } else if now >= drag.scroll_at {
+            if x < left {
+                to = layout.first.saturating_sub(1);
+            } else {
+                to = layout.end.min(self.tabs.len() - 1);
+            }
+            layout = Layout::new(
+                self.dpi,
+                layout.width,
+                self.tabs.len(),
+                to,
+                layout.first,
+                self.maximized,
+            );
+            drag.scroll_at = now + SLIDE_TIME;
+        }
+        if from != to {
+            let tab = self.tabs.remove(from);
+            self.tabs.insert(to, tab);
+            self.active = if self.active == from {
+                to
+            } else {
+                let after_removal = self.active - usize::from(from < self.active);
+                after_removal + usize::from(to <= after_removal)
+            };
+        }
+        // Paint the moving tab above its neighbors, including its close button.
+        let (control, mut r) = layout.items.remove(to - layout.first);
+        r.left = floating;
+        r.right = floating + width;
+        layout.items.push((control, r));
+        self.layout = layout;
+        self.hover = Some(control);
+        self.pressed = None;
+        drag.moving = true;
+        drag.index = to;
+        drag.pointer = x;
+        true
+    }
+
+    pub(super) fn finish_tab_drag(&mut self) {
+        if self.tab_drag.take().is_some_and(|drag| drag.moving) {
+            self.relayout(self.layout.width, false);
+        }
+    }
+}
+
 struct Motion {
     start: Instant,
     // Horizontal edges at the start and end, in the same order as the controls.
@@ -128,7 +247,18 @@ impl Layout {
         [left, tools.1.left - px(self.dpi, 3)]
     }
 
-    pub fn slide_from(&mut self, old: &Layout, now: Instant) {
+    // Keep each session's current on-screen position as its next slide starts.
+    pub fn swap_tabs(&mut self, from: usize, to: usize) {
+        for (control, _) in &mut self.items {
+            match control {
+                Control::Tab(i) if *i == from => *i = to,
+                Control::Tab(i) if *i == to => *i = from,
+                _ => {}
+            }
+        }
+    }
+
+    pub fn slide_from(&mut self, old: &Layout, active: usize, now: Instant) {
         let [left, right] = self.strip_edges();
         // Keep tabs leaving the viewport visible until they reach its edge.
         let tool_index = self.end - self.first;
@@ -145,6 +275,8 @@ impl Layout {
             }),
         );
 
+        // Paint and hit-test the selected tab above its neighbor as they cross.
+        self.items[active - self.first..].rotate_left(1);
         let [old_left, old_right] = old.strip_edges();
         let mut edges = Vec::with_capacity(self.items.len());
         for (control, r) in &mut self.items {
@@ -385,7 +517,7 @@ mod tests {
         let original = bounds(&old, Control::Tab(3));
         old.remove_tab(1);
         let mut moving = Layout::new(96, 1200, 4, 3, 0, false);
-        moving.slide_from(&old, now);
+        moving.slide_from(&old, 3, now);
         assert_eq!(bounds(&moving, Control::Tab(2)).left, original.left);
         let halfway = now + SLIDE_TIME / 2;
         assert!(moving.advance(halfway));
@@ -398,12 +530,94 @@ mod tests {
         moving.remove_tab(0);
         let mut next = Layout::new(96, 1200, 3, 2, 0, false);
         let target = bounds(&next, Control::Tab(1)).left;
-        next.slide_from(&moving, halfway);
+        next.slide_from(&moving, 2, halfway);
         assert_eq!(bounds(&next, Control::Tab(1)).left, tab.left);
         assert!(target < tab.left && tab.left < original.left);
         assert!(next.advance(halfway + SLIDE_TIME));
         assert_eq!(bounds(&next, Control::Tab(1)).left, target);
         assert!(!next.advance(halfway + SLIDE_TIME));
+    }
+
+    #[test]
+    fn keyboard_swap_keeps_the_selected_tab_on_top_and_can_reverse_mid_slide() {
+        let now = Instant::now();
+        let mut old = Layout::new(96, 1000, 3, 1, 0, false);
+        let start = bounds(&old, Control::Tab(1)).left;
+        let end = bounds(&old, Control::Tab(0)).left;
+        old.swap_tabs(1, 0);
+        let mut moving = Layout::new(96, 1000, 3, 0, 0, false);
+        moving.slide_from(&old, 0, now);
+        assert_eq!(bounds(&moving, Control::Tab(0)).left, start);
+        let during = now + SLIDE_TIME / 3;
+        assert!(moving.advance(during));
+        let x = bounds(&moving, Control::Tab(0)).left;
+        assert!(end < x && x < start);
+        assert_eq!(moving.hit(start, 20), Some(Control::Tab(0)));
+        moving.swap_tabs(0, 1);
+        let mut reverse = Layout::new(96, 1000, 3, 1, 0, false);
+        reverse.slide_from(&moving, 1, during);
+        assert_eq!(bounds(&reverse, Control::Tab(1)).left, x);
+        assert!(reverse.advance(during + SLIDE_TIME));
+        assert_eq!(bounds(&reverse, Control::Tab(1)).left, start);
+        assert_eq!(bounds(&reverse, Control::Tab(0)).left, end);
+    }
+
+    #[test]
+    fn dragging_reorders_sessions_without_changing_the_active_session() {
+        let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let mut state = State::new(&program, &[], 96, None).unwrap();
+        state.activate(Control::New).unwrap();
+        state.activate(Control::New).unwrap();
+        state.select(1);
+        state.relayout(1000, false);
+        let sessions: Vec<_> = state.tabs.iter().map(|tab| tab.terminal.clone()).collect();
+        let first = bounds(&state.layout, Control::Tab(0)).left + 30;
+        let last = bounds(&state.layout, Control::Tab(2)).left + 30;
+        let now = Instant::now();
+        state.pressed = Some(Control::Tab(0));
+        state.begin_tab_drag(0, first);
+        assert!(!state.drag_tab(first, now));
+        state.finish_tab_drag();
+        assert_eq!(state.pressed, Some(Control::Tab(0)));
+
+        state.begin_tab_drag(0, first);
+        assert!(state.drag_tab(last, now));
+        assert_eq!(state.pressed, None);
+        state.finish_tab_drag();
+        for (tab, original) in state.tabs.iter().zip([1, 2, 0]) {
+            assert!(std::sync::Arc::ptr_eq(&tab.terminal, &sessions[original]));
+        }
+        assert_eq!(state.active, 0);
+        state.begin_tab_drag(2, last);
+        assert!(state.drag_tab(first, now));
+        state.finish_tab_drag();
+        assert_eq!(state.active, 1);
+        assert!(std::sync::Arc::ptr_eq(
+            &state.current().terminal,
+            &sessions[1]
+        ));
+    }
+
+    #[test]
+    fn dragging_the_active_tab_past_the_edge_scrolls_after_a_delay() {
+        let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let mut state = State::new(&program, &[], 96, None).unwrap();
+        state.activate(Control::New).unwrap();
+        state.activate(Control::New).unwrap();
+        state.select(0);
+        state.relayout(500, false);
+        let session = state.current().terminal.clone();
+        let [left, right] = state.layout.strip_edges();
+        let now = Instant::now();
+        state.begin_tab_drag(0, left + 30);
+        assert!(state.drag_tab(right + 5, now));
+        assert_eq!(state.active, 1);
+        assert!(!state.scroll_tab_drag(now));
+        assert!(state.scroll_tab_drag(now + SLIDE_TIME));
+        state.finish_tab_drag();
+        assert_eq!((state.layout.first, state.active), (1, 2));
+        assert!(std::sync::Arc::ptr_eq(&state.current().terminal, &session));
+        assert!(!state.scroll_tab_drag(now + SLIDE_TIME * 2));
     }
 
     #[test]
@@ -440,7 +654,7 @@ mod tests {
         let old = Layout::new(144, 1200, 12, 0, 0, false);
         let incoming = old.end;
         let mut next = Layout::new(144, 1200, 12, incoming, 0, false);
-        next.slide_from(&old, now);
+        next.slide_from(&old, incoming, now);
         let initial = bounds(&next, Control::Tab(incoming));
         assert_eq!(initial.left, initial.right);
         next.advance(now + SLIDE_TIME / 2);

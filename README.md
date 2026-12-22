@@ -155,7 +155,8 @@ controls the font, which defaults to Cascadia Mono at 14 logical pixels.
 [Terminal settings](docs/terminal.md#terminal-settings)
 
 Edit terminal shortcuts in `%APPDATA%\winsh\keymap.json`. By default,
-Ctrl+Left/Right switches tabs and Alt+Left/Right moves one word at the winsh
+Ctrl+Left/Right switches tabs, Ctrl+Shift+Left/Right moves the active tab,
+and Alt+Left/Right moves one word at the winsh
 prompt. Saved bindings apply to open windows. [Keyboard shortcuts](docs/terminal.md#keyboard-shortcuts)
 
 See [the shell guide](docs/shell.md) for current limits and a walkthrough of the

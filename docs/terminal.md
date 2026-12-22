@@ -67,7 +67,9 @@ New tabs use the same executable and arguments. By default they open in the
 active tab's working directory.
 Each winsh tab shows the name of its current folder and updates when you change
 directories. At a drive root, the tab shows the drive (for example, `C:\`).
-Click a tab to switch sessions. When the strip fills up, the left and right
+Click a tab to switch sessions. Drag a tab left or right to reorder it while
+keeping the current session active. Hold it past either end of the tab strip
+to scroll through hidden tabs. When the strip fills up, the left and right
 arrows switch one tab per click and wrap at the ends, just like Ctrl+Left and
 Ctrl+Right. Drag the space beside the tabs to move the window.
 
@@ -75,6 +77,7 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | --- | --- |
 | +, Ctrl+T, or Ctrl+Shift+T | Open a tab. |
 | Ctrl+Left / Ctrl+Right | Switch to the previous / next tab, wrapping at the ends. Ctrl+Shift+Tab / Ctrl+Tab also work. |
+| Ctrl+Shift+Left / Ctrl+Shift+Right | Move the active tab one position left or right. Movement stops at either end. |
 | Alt+Left / Alt+Right | Move one word left / right at the winsh prompt. |
 | Shift+Left / Shift+Right | Extend or shrink the selection by one character at the winsh prompt. Typing replaces the selection. Backspace or Delete removes it. |
 | Shift+Alt+Left / Shift+Alt+Right | Extend or shrink the selection using the same word boundaries as Alt+Left / Alt+Right. |
@@ -146,8 +149,8 @@ the terminal.
 
 The dedicated terminal creates `%APPDATA%\winsh\keymap.json` beside
 `settings.json`. Each entry maps one key combination to an action. For
-example, change `"ctrl+right": "next_tab"` to `"ctrl+shift+right": "next_tab"` and save.
-Ctrl+Shift+Right will switch tabs immediately in open windows. Deleting a binding
+example, change `"ctrl+right": "next_tab"` to `"ctrl+j": "next_tab"` and save.
+Ctrl+J will switch tabs immediately in open windows. Deleting a binding
 returns that combination to normal terminal input. An invalid edit keeps the
 last working bindings active. [Default keymap and supported actions](../crates/winsh-terminal/assets/keymap.json)
 

@@ -301,6 +301,7 @@ struct State {
     maximized: bool,
     hover: Option<Control>,
     pressed: Option<Control>,
+    tab_drag: Option<titlebar::TabDrag>,
     gesture: Option<mouse::Gesture>,
     title_dirty: bool,
     fonts: Fonts,
@@ -355,6 +356,7 @@ impl State {
             maximized: false,
             hover: None,
             pressed: None,
+            tab_drag: None,
             gesture: None,
             title_dirty: true,
             fonts,
@@ -386,6 +388,7 @@ impl State {
     }
 
     fn relayout(&mut self, width: i32, animate: bool) {
+        let dragging = self.tab_drag.take().is_some_and(|drag| drag.moving);
         let mut layout = Layout::new(
             self.dpi,
             width,
@@ -394,14 +397,14 @@ impl State {
             self.layout.first,
             self.maximized,
         );
-        if animate && width > 0 {
+        if animate && !dragging && width > 0 {
             let mut enabled = 0i32;
             // SAFETY: this query writes a BOOL to the supplied address.
             unsafe {
                 SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0);
             }
             if enabled != 0 {
-                layout.slide_from(&self.layout, Instant::now());
+                layout.slide_from(&self.layout, self.active, Instant::now());
             }
         }
         self.layout = layout;
@@ -424,6 +427,19 @@ impl State {
 
     fn select_next_tab(&mut self) {
         self.select((self.active + 1) % self.tabs.len());
+    }
+
+    fn move_active_tab(&mut self, direction: isize) {
+        let Some(to) = self.active.checked_add_signed(direction) else {
+            return;
+        };
+        if to >= self.tabs.len() || self.tab_drag.is_some() {
+            return;
+        }
+        self.tabs.swap(self.active, to);
+        self.layout.swap_tabs(self.active, to);
+        self.active = to;
+        self.relayout(self.layout.width, true);
     }
 
     fn close(&mut self, index: usize) {
@@ -515,8 +531,13 @@ impl State {
             return false;
         };
         match action {
-            Action::NewTab | Action::CloseTab | Action::PreviousTab | Action::NextTab if repeat => {
-            }
+            Action::NewTab
+            | Action::CloseTab
+            | Action::PreviousTab
+            | Action::NextTab
+            | Action::MoveTabLeft
+            | Action::MoveTabRight
+                if repeat => {}
             Action::NewTab => {
                 if let Err(error) = self.activate(Control::New) {
                     self.error = Some(format!("Could not open a tab.\n\n{error}"));
@@ -525,6 +546,8 @@ impl State {
             Action::CloseTab => self.close(self.active),
             Action::PreviousTab => self.select_previous_tab(),
             Action::NextTab => self.select_next_tab(),
+            Action::MoveTabLeft => self.move_active_tab(-1),
+            Action::MoveTabRight => self.move_active_tab(1),
             Action::WordLeft | Action::WordRight => {
                 let key = if action == Action::WordLeft {
                     Key::Left
@@ -1112,6 +1135,9 @@ unsafe extern "system" fn window_proc(
             }
             WM_TIMER if !state.is_null() => {
                 let redraw = (*state).tick();
+                if (*state).scroll_tab_drag(Instant::now()) {
+                    invalidate_bar(hwnd, &(*state).layout);
+                }
                 if (*state).layout.advance(Instant::now()) {
                     let mut pt = POINT::default();
                     (*state).hover = if GetCursorPos(&mut pt) != 0
@@ -1210,6 +1236,10 @@ unsafe extern "system" fn window_proc(
                     (*state).update_gesture(pt, false);
                     return 0;
                 }
+                if (*state).drag_tab(pt.x, Instant::now()) {
+                    invalidate_bar(hwnd, &(*state).layout);
+                    return 0;
+                }
                 let hit = (*state).layout.hit(pt.x, pt.y);
                 if (*state).hover != hit {
                     (*state).hover = hit;
@@ -1245,6 +1275,9 @@ unsafe extern "system" fn window_proc(
                     ScreenToClient(hwnd, &mut pt);
                 }
                 (*state).pressed = (*state).layout.hit(pt.x, pt.y);
+                if let Some(Control::Tab(index)) = (*state).pressed {
+                    (*state).begin_tab_drag(index, pt.x);
+                }
                 if (*state).pressed.is_some() {
                     (*state).hover = (*state).pressed;
                     SetCapture(hwnd);
@@ -1259,6 +1292,8 @@ unsafe extern "system" fn window_proc(
             WM_NCLBUTTONUP if matches!(wparam as u32, HTMINBUTTON | HTMAXBUTTON | HTCLOSE) => 0,
             WM_LBUTTONUP if !state.is_null() => {
                 let pt = point(lparam);
+                (*state).drag_tab(pt.x, Instant::now());
+                (*state).finish_tab_drag();
                 let pressed = (*state).pressed.take();
                 let hit = (*state).layout.hit(pt.x, pt.y);
                 (*state).update_gesture(pt, true);
@@ -1271,6 +1306,7 @@ unsafe extern "system" fn window_proc(
                 0
             }
             WM_CAPTURECHANGED if !state.is_null() => {
+                (*state).finish_tab_drag();
                 (*state).pressed = None;
                 (*state).gesture = None;
                 invalidate_bar(hwnd, &(*state).layout);
@@ -1673,6 +1709,29 @@ mod tests {
         assert_eq!(state.active, 0);
         assert!(state.shortcut(VK_LEFT, ctrl, false, hwnd));
         assert_eq!(state.active, 2);
+        let ctrl_shift = Modifiers {
+            shift: true,
+            ..ctrl
+        };
+        let selected = state.current().terminal.clone();
+        let neighbor = state.tabs[1].terminal.clone();
+        for (key, repeat, expected) in [
+            (VK_RIGHT, false, 2),
+            (VK_LEFT, false, 1),
+            (VK_LEFT, true, 1),
+            (VK_LEFT, false, 0),
+            (VK_LEFT, false, 0),
+            (VK_RIGHT, false, 1),
+            (VK_RIGHT, false, 2),
+        ] {
+            assert!(state.shortcut(key, ctrl_shift, repeat, hwnd));
+            assert_eq!(state.active, expected);
+            assert!(Arc::ptr_eq(&selected, &state.current().terminal));
+            assert!(Arc::ptr_eq(
+                &neighbor,
+                &state.tabs[if expected == 2 { 1 } else { 2 }].terminal
+            ));
+        }
         assert_eq!(state.keymap.action(VK_LEFT, alt), Some(Action::WordLeft));
         assert_eq!(state.keymap.action(VK_RIGHT, alt), Some(Action::WordRight));
         assert_eq!(state.keymap.action(VK_LEFT, Modifiers::default()), None);
@@ -1694,6 +1753,7 @@ mod tests {
             s.keymap.action(j, ctrl) == Some(Action::NextTab)
         });
         assert!(!state.shortcut(VK_RIGHT, ctrl, false, hwnd));
+        assert!(!state.shortcut(VK_RIGHT, ctrl_shift, false, hwnd));
         assert!(state.shortcut(j, ctrl, false, hwnd));
         assert_eq!(state.active, 0);
         std::fs::write(&path, r#"{"ctrl+badkey":"close_tab"}"#).unwrap();

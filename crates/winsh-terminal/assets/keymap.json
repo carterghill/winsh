@@ -1,6 +1,8 @@
 {
   "ctrl+left": "previous_tab",
   "ctrl+right": "next_tab",
+  "ctrl+shift+left": "move_tab_left",
+  "ctrl+shift+right": "move_tab_right",
   "alt+left": "word_left",
   "alt+right": "word_right",
   "ctrl+shift+tab": "previous_tab",

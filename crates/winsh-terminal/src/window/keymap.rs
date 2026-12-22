@@ -9,6 +9,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 pub(super) enum Action {
     PreviousTab,
     NextTab,
+    MoveTabLeft,
+    MoveTabRight,
     NewTab,
     CloseTab,
     WordLeft,

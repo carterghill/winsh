@@ -2,11 +2,16 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use vt100::{Callbacks, Parser, Screen};
 
+#[cfg(windows)]
+mod graphics;
+
 pub const SCROLLBACK_LINES: usize = 5_000;
 
 /// A real cell grid, updated incrementally even when UTF-8 or escape sequences
 /// arrive across multiple pipe reads.
 pub struct Terminal {
+    #[cfg(windows)]
+    pub(crate) graphics: graphics::Graphics,
     parser: Parser<Responses>,
     dirty: bool,
     selection: Option<Selection>,
@@ -124,6 +129,8 @@ impl Selection {
 impl Terminal {
     pub fn new(rows: u16, columns: u16) -> Self {
         Self {
+            #[cfg(windows)]
+            graphics: graphics::Graphics::default(),
             parser: Parser::new_with_callbacks(
                 rows.max(1),
                 columns.max(1),
@@ -139,6 +146,9 @@ impl Terminal {
     /// Replies go back into ConPTY's input channel, never onto the display.
     pub fn process(&mut self, bytes: &[u8]) -> Vec<u8> {
         let alternate = self.screen().alternate_screen();
+        #[cfg(windows)]
+        self.graphics.process(&mut self.parser, bytes);
+        #[cfg(not(windows))]
         self.parser.process(bytes);
         if alternate != self.screen().alternate_screen()
             || self.selection.as_ref().is_some_and(|s| {

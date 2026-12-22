@@ -31,6 +31,27 @@ The first tab inherits the launcher's working directory and environment, with
 `TERM=xterm-256color` so programs such as Nano can look up the terminal's
 colors and keyboard sequences in their terminfo database.
 
+## Inline images
+
+Winsh displays PNGs sent by terminal applications through the
+[Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+Images appear at the cursor in the rows and columns the application reserves.
+For example, Codex CLI can display a generated image or a local Markdown
+image directly in its conversation. Start the CLI in a newly built Winsh
+window so it detects graphics support on startup.
+
+Winsh supports direct base64 PNG uploads, chunked transfers, placement by
+image ID and deletion. File paths, shared memory, raw pixel uploads and
+Unicode placeholder placements are unsupported. Printing a filename, Markdown
+or alt text alone doesn't send pixels. Winsh never reads a conversation,
+watches image folders or opens files in response to terminal text.
+
+The dedicated terminal embeds Microsoft's [redistributable ConPTY](../windows/conpty/README.md)
+and sets `TERM_PROGRAM=winsh-kitty` to signal Kitty graphics compatibility
+while preserving `TERM=xterm-256color`. If Windows prevents the bundled
+host from loading, Winsh falls back to the system console host without
+advertising inline graphics.
+
 ## Automatic rebuilds
 
 Run `.\dev.cmd` from PowerShell at the repo root to start a dedicated development
@@ -215,7 +236,7 @@ continues using the last valid settings.
 ## Current limits
 
 The terminal has no settings UI, search, hyperlinks, font zoom,
-graphics protocols, or saved sessions. Terminal mouse reporting covers left
+Sixel support, or saved sessions. Terminal mouse reporting covers left
 clicks and vertical wheel events. Drags select locally.
 Font fallback and complex emoji shaping are limited by GDI. Width changes
 truncate or extend existing rows rather than reflowing old text. Scrollback

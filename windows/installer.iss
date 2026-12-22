@@ -18,6 +18,7 @@ Source: "..\target\{#RustTarget}\release\winsh.exe"; DestDir: "{app}"; Flags: ig
 Source: "..\target\{#RustTarget}\release\winsh-terminal.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\crates\winsh\src\utilities\ls\LICENSE-eza.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\crates\winsh-terminal\assets\LICENSE-Nerd-Fonts.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "conpty\LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "LICENSE-ConPTY.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\winsh"; Filename: "{app}\winsh-terminal.exe"; WorkingDir: "{%USERPROFILE}"

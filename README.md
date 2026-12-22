@@ -1,4 +1,4 @@
-# winsh
+# <img src="docs/winsh.png" width="48" height="48" align="absmiddle" alt=""> winsh
 
 **win + sh**, also **Windows shell**: a native Windows shell written in Rust.
 
@@ -148,6 +148,9 @@ Ctrl+Shift+C copies the selection, or the visible screen when nothing is selecte
 Use Ctrl+Shift+V to paste and the mouse wheel or Shift+PageUp/PageDown to scroll.
 `exit` closes the window. See
 [the terminal guide](docs/terminal.md) for controls, other shells, and limits.
+
+Winsh supports [inline PNG images](docs/terminal.md#inline-images) from
+programs that send Kitty graphics commands.
 
 New tabs open in the active Winsh tab’s working directory. Choose the home
 folder or a custom folder in `%APPDATA%\winsh\settings.json`. The same file

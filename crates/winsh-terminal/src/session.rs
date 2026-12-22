@@ -42,6 +42,7 @@ use windows_sys::Win32::{
 };
 
 use crate::terminal::Terminal;
+mod host;
 
 enum Control {
     Resize(u16, u16),
@@ -181,7 +182,10 @@ impl Session {
                         terminal.lock().unwrap().resize(rows, columns);
                         // SAFETY: this worker exclusively owns the pseudoconsole.
                         let result = unsafe {
-                            ResizePseudoConsole(resources.console.handle, size(rows, columns))
+                            (resources.console.host.resize)(
+                                resources.console.handle,
+                                size(rows, columns),
+                            )
                         };
                         if result < 0 {
                             let _ = events_send
@@ -308,6 +312,7 @@ impl Drop for Session {
 }
 
 struct PseudoConsole {
+    host: Arc<host::Host>,
     handle: HPCON,
     // Retained only during setup. On failure, close the reader before ConPTY
     // so ClosePseudoConsole cannot wait for an undrained output pipe.
@@ -318,7 +323,7 @@ impl Drop for PseudoConsole {
     fn drop(&mut self) {
         drop(self.output.take());
         // SAFETY: created successfully, uniquely owned, closed exactly once.
-        unsafe { ClosePseudoConsole(self.handle) };
+        unsafe { (self.host.close)(self.handle) };
     }
 }
 
@@ -341,13 +346,14 @@ impl Resources {
         let program = program.canonicalize()?;
         let application = wide(program.as_os_str())?;
         let mut command = command_line(program.as_os_str(), arguments)?;
-        let environment = terminal_environment(stop_event);
+        let host = host::get();
+        let environment = terminal_environment(stop_event, host.graphics());
         let (input_read, input_write) = pipe()?;
         let (output_read, output_write) = pipe()?;
         let mut handle = 0;
         // SAFETY: valid owned synchronous pipe ends and initialized output pointer.
         let result = unsafe {
-            CreatePseudoConsole(
+            (host.create)(
                 size(rows, columns),
                 input_read.as_raw_handle(),
                 output_write.as_raw_handle(),
@@ -361,6 +367,7 @@ impl Resources {
             )));
         }
         let console = PseudoConsole {
+            host,
             handle,
             output: Some(output_read.into()),
         };
@@ -540,14 +547,18 @@ fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
 
 // The child runs in our VT terminal even if the launcher inherited TERM=dumb.
 // CreateProcessW expects sorted, NUL-terminated name=value pairs and a final NUL.
-fn terminal_environment(stop_event: &str) -> Vec<u16> {
+fn terminal_environment(stop_event: &str, graphics: bool) -> Vec<u16> {
     let mut vars: Vec<_> = std::env::vars_os()
         .filter(|(name, _)| {
             !name.eq_ignore_ascii_case("TERM")
+                && (!graphics || !name.eq_ignore_ascii_case("TERM_PROGRAM"))
                 && !name.eq_ignore_ascii_case("WINSH_TERMINAL_STOP_EVENT")
         })
         .collect();
     vars.push(("TERM".into(), "xterm-256color".into()));
+    if graphics {
+        vars.push(("TERM_PROGRAM".into(), "winsh-kitty".into()));
+    }
     vars.push(("WINSH_TERMINAL_STOP_EVENT".into(), stop_event.into()));
     // Expose the composer's insertion point for click positioning in Claude
     // Code's inline UI. Honor an explicit preference inherited from the user.

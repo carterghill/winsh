@@ -927,6 +927,51 @@ impl State {
                     InvertRect(memory, &rect);
                 }
             }
+            // The application supplies the cursor anchor and the number of
+            // cells it reserved. Clip partially scrolled pictures to the grid.
+            for (image, p) in terminal.graphics.visible(screen) {
+                let saved = SaveDC(memory);
+                if saved == 0 {
+                    continue;
+                }
+                IntersectClipRect(
+                    memory,
+                    padding,
+                    origin_y,
+                    padding + i32::from(columns) * self.fonts.width,
+                    origin_y + i32::from(rows) * self.fonts.height,
+                );
+                let info = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: image.width,
+                        biHeight: -image.height,
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                SetStretchBltMode(memory, HALFTONE);
+                SetBrushOrgEx(memory, 0, 0, ptr::null_mut());
+                StretchDIBits(
+                    memory,
+                    padding + p.column * self.fonts.width,
+                    origin_y + p.row * self.fonts.height,
+                    p.columns * self.fonts.width,
+                    p.rows * self.fonts.height,
+                    0,
+                    0,
+                    image.width,
+                    image.height,
+                    image.pixels.as_ptr().cast(),
+                    &info,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+                RestoreDC(memory, saved);
+            }
             if self.focused
                 && self.cursor_visible
                 && !screen.hide_cursor()

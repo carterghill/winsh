@@ -5,6 +5,30 @@ fn main() {
     use std::{env, ffi::OsString, io, path::PathBuf};
     use winsh_terminal::window;
 
+    // The GUI subsystem gives sign-in a windowless entry point. Keep this
+    // outside the normal error path so a broken installation never pops a dialog.
+    if env::args_os().nth(1).as_deref() == Some("--startup".as_ref()) {
+        use std::{
+            os::windows::process::CommandExt,
+            process::{Command, Stdio},
+        };
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let result = env::current_exe().and_then(|exe| {
+            Command::new(exe.with_file_name("winsh.exe"))
+                .arg("--startup-login")
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+        });
+        std::process::exit(if result.is_ok_and(|status| status.success()) {
+            0
+        } else {
+            1
+        });
+    }
+
     fn run() -> io::Result<i32> {
         let mut program = env::current_exe()?.with_file_name("winsh.exe");
         let mut arguments: Vec<OsString> = Vec::new();

@@ -34,6 +34,7 @@ const WINDOWS_TOUR: &str =
   Both files live in %APPDATA%\\winsh.
 
 Windows guides
+  man startup        How do I run .sh scripts at Windows sign-in?
   man pkg            How do I install software with WinGet?
   man ip             How do I find my local and public IP addresses?
   man update         What happens when I update winsh?

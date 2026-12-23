@@ -20,6 +20,8 @@ mod platform;
 mod prompt;
 mod redirect;
 mod shell;
+#[cfg(windows)]
+mod startup;
 mod streams;
 mod traps;
 #[cfg(windows)]

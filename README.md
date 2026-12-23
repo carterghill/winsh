@@ -59,6 +59,21 @@ Use forward slashes in paths, or single-quote Windows paths containing
 backslashes: `cd 'C:\Program Files'`. Native programs on PATH run by name;
 use `./program.exe` for a program in the current directory.
 
+To run a `.sh` script at Windows sign-in, use the installed Winsh pair
+or build both executables with `cargo build --workspace`.
+
+~~~sh
+startup edit       # Create or open the default script
+startup run        # Test it now without enabling sign-in
+startup enable     # Read the script and confirm
+startup list       # Check registration and last results
+~~~
+
+Run `startup add` to name a new script and write it in Vim, or
+`startup add ~/scripts/backup.sh` to register an existing file.
+Nothing runs automatically until you opt in. Changed files require approval again.
+See [Windows sign-in scripts](docs/shell.md#windows-sign-in-scripts).
+
 Run `version` to see your Winsh version. On Windows, run `update` to check
 GitHub for a newer stable release and install it in the terminal. Your windows
 and tabs stay open. [Updating Winsh](docs/shell.md#updating-winsh)

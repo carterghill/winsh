@@ -2,6 +2,23 @@ use super::{Page, page};
 
 pub(super) const PAGES: &[Page] = &[
     page(
+        &["startup"],
+        "Manage opt-in .sh scripts at Windows sign-in",
+        "startup [list] | startup add [FILE.sh] | startup disable --all\n\
+         startup edit|enable|review|disable|remove|run|log [NAME]\n\
+         Omit NAME for %APPDATA%\\winsh\\startup\\startup.sh. Edit uses VISUAL,\n\
+         EDITOR or Notepad. Run startup add to name a new script in the startup\n\
+         folder and edit it in Vim. Save with :wq to review it for sign-in.\n\
+         With a path, add keeps the file in place and uses its name without .sh.\n\
+         Add, enable and review ask before enabling automatic execution.\n\
+         Changed files are skipped until approved again. Review all dependencies.\n\
+         Run tests one script now, even if disabled. Log shows recent output.\n\
+         Scripts start independently in USERPROFILE with no terminal or winshrc.\n\
+         Disable prevents future launches. Remove forgets the registration and\n\
+         preserves the file. Disable --all switches off the sign-in launcher.",
+        "startup edit\n    startup run\n    startup enable\n    startup add ~/scripts/backup.sh\n    startup review backup\n    startup log backup\n    startup disable --all",
+    ),
+    page(
         &["settings.json"],
         "Configure terminal fonts, autosuggestions and the new tab folder",
         "Winsh Terminal creates %APPDATA%\\winsh\\settings.json on first launch.\n\

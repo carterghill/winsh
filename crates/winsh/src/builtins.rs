@@ -13,6 +13,8 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
         "unalias",
         #[cfg(windows)]
         "update",
+        #[cfg(windows)]
+        "startup",
         "version",
         "winsh_prompt_info",
     ]
@@ -39,6 +41,8 @@ pub(crate) fn dispatch(
         Some(name @ ("help" | "man")) => Outcome::Continue(crate::manual::run(name, args, io)?),
         #[cfg(windows)]
         Some("update") => Outcome::Continue(crate::update::run(shell, args, io)?),
+        #[cfg(windows)]
+        Some("startup") => Outcome::Continue(crate::startup::run(shell, args, io)?),
         Some("version") => {
             if !args.is_empty() {
                 return fail(io, "version", "expected no arguments", 2).map(Some);

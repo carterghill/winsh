@@ -330,6 +330,60 @@ fn winsh_pkg_chooses_an_exact_package_or_cancels_without_installing() {
 }
 
 #[test]
+#[ignore = "requires cargo build --workspace and vim.exe on PATH"]
+fn winsh_startup_add_opens_vim_and_waits_for_save() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let config = tmp.path().join("winsh");
+    std::fs::create_dir(&config).unwrap();
+    std::fs::write(
+        config.join("winshrc"),
+        "PROMPT='%d $ '\nexport VIMINIT='set viminfo= laststatus=2 statusline=VIM-READY'\n",
+    )
+    .unwrap();
+    let h = Harness::shell_with_profile(Path::new(""), tmp.path());
+    wait_for_prompt(&h);
+    h.enter("startup add");
+    h.wait_for("Script filename");
+    h.enter("Morning Job");
+    h.wait_for("VIM-READY");
+    // Sending Escape and ':' together can be decoded as Alt+: by ConPTY.
+    h.session.write(b"iecho morning".to_vec()).unwrap();
+    h.wait_for("-- INSERT --");
+    h.session.write(vec![0x1b]).unwrap();
+    h.wait_for_screen("normal mode", |s| !s.contents().contains("-- INSERT --"));
+    h.enter(":wq");
+    h.wait_for("Windows sign-in? [y/N]");
+    assert!(h.contents().contains("echo morning"));
+    h.enter("");
+    h.wait_for("Saved without enabling");
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+    let saved = std::fs::read_to_string(config.join("startup/Morning Job.sh")).unwrap();
+    assert_eq!(saved.trim(), "echo morning");
+    assert!(!config.join("startup.json").exists());
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_startup_approval_defaults_to_no() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let config = tmp.path().join("winsh");
+    std::fs::create_dir_all(config.join("startup")).unwrap();
+    std::fs::write(config.join("winshrc"), "PROMPT='%d $ '\n").unwrap();
+    std::fs::write(config.join("startup/startup.sh"), "echo reviewed\n").unwrap();
+    let h = Harness::shell_with_profile(Path::new(""), tmp.path());
+    wait_for_prompt(&h);
+    h.enter("startup enable");
+    h.wait_for("Windows sign-in? [y/N]");
+    assert!(h.contents().contains("echo reviewed"));
+    h.enter("");
+    h.wait_for("Cancelled. No settings changed.");
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+    assert!(!config.join("startup.json").exists());
+}
+
+#[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_interactive_ls_uses_profile_icons_colors_and_a_column_major_grid() {
     let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();

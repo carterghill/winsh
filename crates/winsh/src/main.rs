@@ -21,6 +21,7 @@ At the prompt, use help for a tour, man [COMMAND] for details, or man -k [KEYWOR
 Bundled utilities include cat, cp, grep, ls, mkdir, mv, rm, and touch.
 On Windows, use pkg install python3 or pkg install <WinGet-package-ID>.
 Use update on Windows to check for a newer winsh release.
+Use startup on Windows to manage opt-in sign-in scripts.
 Use df -h on Windows to show volume usage, or df -h . for the current directory.
 Use lsblk on Windows to list disks and their partitions, or lsblk -f for filesystems.
 Use findmnt and mountpoint to check local mounts, or mount and umount to manage them.
@@ -42,6 +43,8 @@ enum Mode {
     JobWorker,
     #[cfg(windows)]
     Resume,
+    #[cfg(windows)]
+    Startup(Option<OsString>, bool),
     Command(String, Vec<OsString>),
     Utility(Utility, Vec<OsString>),
     Script(OsString, Vec<OsString>),
@@ -57,6 +60,13 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Mode, &'static st
         Some("--job-worker") => Mode::JobWorker,
         #[cfg(windows)]
         Some("--resume-update") => Mode::Resume,
+        #[cfg(windows)]
+        Some("--startup-login") => Mode::Startup(None, false),
+        #[cfg(windows)]
+        Some(flag @ ("--startup-worker" | "--startup-test")) => Mode::Startup(
+            Some(args.next().ok_or("missing script name")?),
+            flag == "--startup-test",
+        ),
         Some("-h" | "--help") => Mode::Help,
         Some("-V" | "--version") => Mode::Version,
         Some("--utility") => {
@@ -133,6 +143,10 @@ fn run() -> io::Result<i32> {
     #[cfg(not(windows))]
     let reply: Option<std::fs::File> = None;
     shell.set_job_executable(env::current_exe()?);
+    #[cfg(windows)]
+    if let Mode::Startup(name, manual) = mode {
+        return shell.run_startup(name, manual);
+    }
     let mut streams = ShellIo::inherited();
     if matches!(mode, Mode::JobWorker) {
         return shell.run_job_worker(streams);
@@ -187,7 +201,7 @@ fn run() -> io::Result<i32> {
             input_loop(&mut shell, &mut streams, interactive, input)
         }
         #[cfg(windows)]
-        Mode::Resume => unreachable!(),
+        Mode::Resume | Mode::Startup(..) => unreachable!(),
         Mode::Utility(..) | Mode::JobWorker | Mode::Help | Mode::Version => unreachable!(),
     }?;
     shell.finish(status, &mut streams)

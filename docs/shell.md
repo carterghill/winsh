@@ -185,6 +185,78 @@ five-second timeout. The public address can belong to your router, VPN, or
 proxy. If either lookup fails, winsh prints the available result, reports the
 failure on stderr, and returns status 1. [ipify API](https://www.ipify.org/)
 
+## Windows sign-in scripts
+
+Use `startup` to run scripts when you sign in to Windows. Opening a terminal
+or tab only loads your interactive `winshrc`. Installation leaves sign-in off.
+Enabling it requires `winsh.exe` and `winsh-terminal.exe` in the same directory.
+Use a stable installation path since Windows stores the full launcher path.
+
+~~~sh
+startup edit
+startup run
+startup enable
+startup
+~~~
+
+`startup edit` creates a commented starter at
+`%APPDATA%\winsh\startup\startup.sh` if needed. Set `VISUAL` or `EDITOR` to
+an editor executable, or use the default Notepad. Save and close the editor
+before enabling. If your editor returns immediately, use `startup review`
+after saving changes to an enabled script.
+
+Try this in the default script. It prints the working directory to the log.
+
+~~~sh
+printf 'Starting in %s\n' "$PWD"
+~~~
+
+| Command | Behavior |
+| --- | --- |
+| `startup` or `startup list` | Show the Windows launcher registration, paths, approval states and last results. |
+| `startup add` | Name a new script, write it in Vim and review it for sign-in. |
+| `startup add ~/scripts/backup.sh` | Review the file and approve it in place as `backup`. |
+| `startup edit [NAME]` | Open the file. If an enabled script changes, offer to review it on editor exit. |
+| `startup enable [NAME]` | Review and approve a script for sign-in. |
+| `startup review [NAME]` | Show the previous and current text and ask whether to enable the current version. |
+| `startup run [NAME]` | Run now and wait for completion. Works on disabled scripts and the unregistered default. Changed registered files require review first. |
+| `startup log [NAME]` | Show the last run's status and up to 64 KiB of recent output and errors. |
+| `startup disable [NAME]` | Skip future launches while keeping the entry. |
+| `startup disable --all` | Disable every entry and remove the sign-in launcher. |
+| `startup remove [NAME]` | Forget the entry and keep the script on disk. |
+
+With `startup add`, enter a filename such as `backup` or `backup.sh`.
+Winsh opens `%APPDATA%\winsh\startup\backup.sh` in `vim.exe` from PATH.
+Save and quit with `:wq` to review the script. If startup is off, the prompt
+asks to enable it and run this script at sign-in. Pressing Enter declines
+and leaves the saved file unregistered. Use
+`startup add "$APPDATA/winsh/startup/backup.sh"` to review it later.
+Quit without saving with `:q!` to cancel creation.
+
+Omit `NAME` for the default script. Added scripts use the lowercase file
+name without `.sh`. Quote names containing spaces. Names must be unique,
+and `default` is reserved. Use UTF-8 scripts up to 1 MiB.
+
+Winsh asks for confirmation in a terminal before enabling a script. It
+never scans a folder for scripts to execute. It stores the approved source,
+SHA-256 digest and absolute path in `%APPDATA%\winsh\startup.json`. Each worker
+checks the current file and executes the checked contents. Missing, unreadable
+and changed files are skipped. Review commands, sourced files and dependencies
+yourself. They can change independently. Anyone able to rewrite the approval
+file as your user can also change what runs. Avoid secrets in scripts and
+output. The latest log for each script is under `%APPDATA%\winsh\startup\logs`
+and can grow for the lifetime of the process.
+
+One per-user Windows Run entry named `WinshStartup` launches the workers
+without opening a terminal or asking for administrator rights. Each starts
+independently in `%USERPROFILE%` with no interactive input or `winshrc`.
+Programs can open their own windows. Use `cd` or absolute paths. There is no
+ordering guarantee between scripts. The worker waits for background jobs
+started with `&` and records the script's exit status. A running instance
+prevents overlapping runs of the same name. Disabling or removing an entry
+leaves running programs alone. Removing or disabling the last enabled entry
+removes the launcher. Uninstalling also removes this installation's launcher.
+
 ## Aliases and startup configuration
 
 Interactive Winsh sessions start with this alias for the bundled `ls` utility.

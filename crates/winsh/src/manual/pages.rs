@@ -1,0 +1,402 @@
+use super::{Page, page};
+
+pub(super) const PAGES: &[Page] = &[
+    page(
+        &["winsh"],
+        "Start the shell, run scripts or invoke a bundled utility",
+        "winsh [-c COMMAND [NAME [ARG ...]] | [--] SCRIPT [ARG ...]]\n\
+         winsh --utility NAME [ARG ...]\n\
+         With no arguments, read the terminal or standard input. With -c, NAME\n\
+         sets $0 and the remaining arguments start at $1. See man winshrc.",
+        "winsh -c 'help'\n    winsh ./build.sh debug\n    winsh --utility ls -A",
+    ),
+    page(
+        &["help", "man"],
+        "Browse the offline winsh manual",
+        "help | man [COMMAND] | man -k [KEYWORD] | help --all\n\
+         Both commands accept the same arguments. Search matches names and summaries.\n\
+         Pages describe winsh commands even when an alias or function shadows them.",
+        "help prompt\n    man -k directory",
+    ),
+    page(
+        &["paths"],
+        "Quote Windows paths and run native programs",
+        "Use forward slashes or single-quote literal backslashes. Double quotes\n\
+         allow variable expansion. Use ./ for programs in the current directory.\n\
+         A leading & invokes a command. A trailing & starts a background job.",
+        "cd 'C:\\Program Files'\n    & './my program.exe'",
+    ),
+    page(
+        &["winshrc"],
+        "Save startup settings, aliases and functions",
+        "Add an alias like the one below to winshrc to keep it across sessions.\n\
+         Interactive sessions load winshrc after setting the default ls alias.\n\
+         Windows uses %APPDATA%\\winsh\\winshrc. Unix uses $XDG_CONFIG_HOME/winsh/winshrc\n\
+         or ~/.config/winsh/winshrc. Scripts and -c skip it. See man prompt.",
+        "alias ll='ls -A'\n    # Reload edits on Windows\n    source \"$APPDATA/winsh/winshrc\"",
+    ),
+    page(
+        &["prompt"],
+        "Customize the prompt and read Git status",
+        "Set PROMPT or PS1 for the next command and PS2 for continued input.\n\
+         %~ shows the path, %1~ the folder, %? the last status, %T the time.\n\
+         The starter Git segment counts staged (+), unstaged (!), untracked (?)\n\
+         and conflicted (~) entries. Green means clean, amber means changes.\n\
+         Save your theme in winshrc. See man winsh_prompt_info.",
+        "PROMPT='%F{cyan}%~%f $ '",
+    ),
+    page(
+        &["history"],
+        "Recall commands and accept autosuggestions",
+        "Press Up to recall a command, edit it and press Enter to run it again.\n\
+         Or type the first few letters of a previous command. At the end of the\n\
+         line, press Right to accept the gray suggestion, then Enter to run it.\n\
+         New sessions load up to 1,000 commands from your history file.\n\
+         On Windows the default file is %LOCALAPPDATA%\\winsh\\history.\n\
+         Set WINSH_HISTORY_FILE before starting winsh to choose a history file.\n\
+         An empty value keeps history in memory.",
+        "# Start a session with in-memory history\n    WINSH_HISTORY_FILE='' winsh",
+    ),
+    page(
+        &["pipelines"],
+        "Pipe output to commands and redirect files",
+        "A | B sends stdout from A into B. Use |& to include stderr.\n\
+         < reads a file, > replaces it, >> appends. Redirections apply left to right.\n\
+         Use >log 2>&1 for both streams. See man set for pipefail.",
+        "help --all | grep file\n    ls -1 >names.txt",
+    ),
+    page(
+        &["ls"],
+        "List files and directories",
+        "ls [-1aAd] [OPTIONS] [--] [PATH ...]\n\
+         List the current directory by default. -1 prints one name per line.\n\
+         -A includes dotfiles, -a also lists . and .., -d lists directories themselves.\n\
+         The interactive alias adds --color --icons --directories-first. Both styling\n\
+         flags take =auto, =always or =never. Redirected output defaults to plain names.\n\
+         Status 1 means an entry failed, 2 means an option, operand or output error.",
+        "ls -A --icons=never\n    \\ls -1",
+    ),
+    page(
+        &["cat"],
+        "Concatenate files or standard input",
+        "cat [-bnu] [--] [FILE ...]\n\
+         Read stdin with no files or for each -. Number lines across files with -n.\n\
+         -b numbers only nonempty lines and overrides -n. -u is already the default.\n\
+         Returns 0 on success or 1 on error.",
+        "cat -n 'notes today.txt'\n    cat a.txt b.txt >combined.txt",
+    ),
+    page(
+        &["grep"],
+        "Search files or standard input for matching lines",
+        "grep [-EFivncqHhr] [-e PATTERN ...] [--] [PATTERN] [FILE ...]\n\
+         Use basic regex by default, -E for extended regex or -F for literal text.\n\
+         Repeat -e for alternatives. -i ignores case, -v selects nonmatches.\n\
+         -n shows line numbers, -H adds filenames, -h hides them, -c counts matches\n\
+         by line and -q stops silently on a match. -r searches directories recursively.\n\
+         With no files, search stdin or the current directory with -r.\n\
+         Returns 0 for a match, 1 for none, 2 for errors.",
+        "grep -inE 'warn|error' app.log\n    help --all | grep -i file",
+    ),
+    page(
+        &["mkdir"],
+        "Create directories",
+        "mkdir [-p] [--] DIR ...\n\
+         -p creates missing parents and accepts existing directories.",
+        "mkdir -p project/src",
+    ),
+    page(
+        &["touch"],
+        "Create files or update timestamps",
+        "touch [-acm] [--] PATH ...\n\
+         -a updates access time, -m modification time. Default updates both.\n\
+         -c skips missing files. Existing contents are preserved.",
+        "touch notes.txt",
+    ),
+    page(
+        &["cp"],
+        "Copy files or directory trees",
+        "cp [-rR] [--] SOURCE ... DEST\n\
+         -r or -R copies trees. Existing files can be overwritten. Multiple sources\n\
+         require a destination directory. Use source/. to merge contents.",
+        "cp notes.txt backup.txt\n    cp -r src/. backup",
+    ),
+    page(
+        &["mv"],
+        "Rename or move files and directories",
+        "mv [--] SOURCE ... DEST\n\
+         Existing files can be replaced. Multiple sources require a directory.\n\
+         Across drives, winsh copies before removing originals.",
+        "mv draft.txt final.txt",
+    ),
+    page(
+        &["rm"],
+        "Remove files or directory trees",
+        "rm [-frR] [--] PATH ...\n\
+         -r or -R recursively deletes directory trees. -f ignores missing files.\n\
+         Removing a junction removes the link. Check paths before deleting.",
+        "rm -- old-draft.txt",
+    ),
+    page(
+        &["cd"],
+        "Change the working directory",
+        "cd [-LP] [--] [DIR]\n\
+         Omit DIR for home, use - for the previous directory. -L uses logical paths,\n\
+         -P resolves links. See man paths.",
+        "cd 'my folder'\n    cd -",
+    ),
+    page(
+        &["pwd"],
+        "Print the working directory",
+        "pwd [-LP]\n\
+         -L uses the logical path. -P resolves links.",
+        "pwd -P",
+    ),
+    page(
+        &["alias"],
+        "List or define command shortcuts",
+        "alias [NAME[=VALUE] ...]\n\
+         Quote the replacement. A leading backslash bypasses an alias for one call.\n\
+         See man winshrc to keep shortcuts between sessions.",
+        "alias ls\n    alias ll='ls -A'",
+    ),
+    page(
+        &["unalias"],
+        "Remove command shortcuts",
+        "unalias NAME ... | unalias -a\n\
+         -a clears all aliases for this session.",
+        "unalias ls",
+    ),
+    page(
+        &["version"],
+        "Print the running winsh version",
+        "version\n\
+         Shows the same version as winsh --version.",
+        "version",
+    ),
+    page(
+        &["winsh_prompt_info"],
+        "Fill prompt variables for a custom Git theme",
+        "winsh_prompt_info\n\
+         Sets prompt_os, prompt_parent, prompt_folder, prompt_branch,\n\
+         prompt_git_changes and prompt_git_tracking for use in a prompt function.\n\
+         See the starter winshrc for a complete theme.",
+        "winsh_prompt_info\n    echo \"$prompt_branch\"",
+    ),
+    page(
+        &["jobs"],
+        "List background jobs and their status",
+        "jobs\n\
+         Append & to launch in the background. Use the job number with fg, bg,\n\
+         stop, wait or kill. In winsh-terminal Ctrl+Z stops a foreground job.",
+        "ls -1 >names.txt &\n    jobs",
+    ),
+    page(
+        &["fg"],
+        "Resume a job in the foreground",
+        "fg [JOB]\n\
+         Wait for the job. Ctrl+C interrupts it. See man jobs.",
+        "fg %1",
+    ),
+    page(
+        &["bg"],
+        "Resume a stopped job in the background",
+        "bg [JOB]\n\
+         Find job numbers with jobs.",
+        "bg %1",
+    ),
+    page(
+        &["wait"],
+        "Collect background job exit status",
+        "wait [JOB ...]\n\
+         With no arguments wait for running jobs. $! identifies the latest worker.",
+        "wait \"$!\"",
+    ),
+    page(
+        &["stop"],
+        "Pause a background job",
+        "stop JOB\n\
+         Resume with bg or fg.",
+        "stop %1",
+    ),
+    page(
+        &["kill"],
+        "Terminate a job or signal the shell",
+        "kill JOB\n\
+         On Windows terminating a job ends its process tree. Check jobs first.",
+        "kill %1",
+    ),
+    page(
+        &["exit"],
+        "End the shell with a status",
+        "exit [STATUS]\n\
+         Defaults to the last command status.",
+        "exit 0",
+    ),
+    page(
+        &[":", "true"],
+        "Return success",
+        ": [ARG ...] | true\n\
+         Return status 0.",
+        "true && echo yes",
+    ),
+    page(
+        &["false"],
+        "Return failure",
+        "false\n\
+         Return status 1.",
+        "false || echo no",
+    ),
+    page(
+        &["echo"],
+        "Print words separated by spaces",
+        "echo [-n] [WORD ...]\n\
+         -n omits the newline. Use printf for escapes.",
+        "echo \"$HOME\"",
+    ),
+    page(
+        &["printf"],
+        "Print formatted values",
+        "printf FORMAT [VALUE ...]\n\
+         The format repeats. Use %s for text, %b for escapes, %d or %i for integers,\n\
+         %u, %x, %X or %o for unsigned values and %% for a percent sign.",
+        "printf '%s\\n' one two",
+    ),
+    page(
+        &["test", "["],
+        "Check files, strings or numbers",
+        "test EXPR | [ EXPR ]\n\
+         Use -e for existence, -f for files, -d for directories, -z for empty text,\n\
+         = for string equality or -eq for integers. True returns 0. Keep ] separate.",
+        "[ -d src ] && echo found",
+    ),
+    page(
+        &["export"],
+        "Pass variables to child processes",
+        "export NAME[=VALUE] ...\n\
+         Export scalar values to the environment.",
+        "export EDITOR=code",
+    ),
+    page(
+        &["unset"],
+        "Remove variables or functions",
+        "unset [-v|-f] NAME ...\n\
+         -f removes functions, -v variables.",
+        "unset temp",
+    ),
+    page(
+        &["local"],
+        "Declare a function-local variable",
+        "local NAME[=VALUE] ...\n\
+         Use inside functions. See man declare for attributes.",
+        "greet() { local who=world; echo \"$who\"; }",
+    ),
+    page(
+        &["set"],
+        "Set shell options or positional arguments",
+        "set [-eu] [-o pipefail] | set -- [ARG ...]\n\
+         -e exits on untested failures, -u flags unbound variables. pipefail returns\n\
+         the rightmost failing pipeline status. Use + to disable options.",
+        "set -euo pipefail",
+    ),
+    page(
+        &["shift"],
+        "Drop positional arguments",
+        "shift [COUNT]\n\
+         Drop one by default. Remaining arguments are renumbered from $1.",
+        "set -- one two; shift; echo \"$1\"",
+    ),
+    page(
+        &["return"],
+        "Leave a function or sourced file",
+        "return [STATUS]\n\
+         Pass an exit status to the caller.",
+        "ok() { return 0; }",
+    ),
+    page(
+        &["break"],
+        "Leave a loop",
+        "break [COUNT]\n\
+         Exit the innermost loop or COUNT nested loops.",
+        "while true; do break; done",
+    ),
+    page(
+        &["continue"],
+        "Skip to the next loop iteration",
+        "continue [COUNT]\n\
+         Resume the innermost loop or the loop COUNT levels out.",
+        "for n in a b; do [ \"$n\" = a ] && continue; echo \"$n\"; done",
+    ),
+    page(
+        &["source", "."],
+        "Run a script in the current shell",
+        "source FILE [ARG ...] | . FILE [ARG ...]\n\
+         Changes to variables and functions persist. Only load trusted files.",
+        "source ./settings.sh",
+    ),
+    page(
+        &["read"],
+        "Read one line from standard input",
+        "read [-r] [NAME ...] | read [-r] -a ARRAY\n\
+         -r preserves backslashes. Set REPLY by default or split into fields using IFS.",
+        "read -r line <notes.txt",
+    ),
+    page(
+        &["command"],
+        "Look up names or bypass shell functions",
+        "command -v NAME ... | command [--] NAME [ARG ...]\n\
+         -v shows how names resolve. Omit it to invoke the command directly.",
+        "command -v ls",
+    ),
+    page(
+        &["getopts"],
+        "Parse short options in scripts",
+        "getopts OPTSTRING NAME [ARG ...]\n\
+         Follow a letter with a colon to require a value in OPTARG.\n\
+         OPTIND tracks the next argument. Returns 1 at the end.",
+        "while getopts ab: opt; do echo \"$opt\"; done",
+    ),
+    page(
+        &["trap"],
+        "Handle signals or script exit",
+        "trap ACTION EVENT ... | trap -p\n\
+         Events include EXIT, ERR, HUP, INT and TERM. Use - to restore defaults.",
+        "trap 'echo done' EXIT",
+    ),
+    page(
+        &["exec"],
+        "Launch a final program or keep redirections",
+        "exec [--] [PROGRAM ARG ...]\n\
+         A successful launch ends this session with the program status.\n\
+         Without a program, redirections persist.",
+        "exec >log.txt 2>&1",
+    ),
+    page(
+        &["setopt", "unsetopt"],
+        "Enable or disable prompt substitution",
+        "setopt PROMPT_SUBST | unsetopt PROMPT_SUBST\n\
+         Enable or disable expansion of variables and commands in prompt strings.",
+        "setopt PROMPT_SUBST",
+    ),
+    page(
+        &["declare", "typeset"],
+        "Set variable attributes or inspect bindings",
+        "declare [OPTIONS] NAME[=VALUE] ... | typeset [OPTIONS] NAME ...\n\
+         -a indexed array, -A associative array, -i integer, -r read-only, -x export.\n\
+         -p prints the binding. Use -g for global scope.",
+        "declare -i count=2",
+    ),
+    page(
+        &["readonly"],
+        "Protect variables from reassignment",
+        "readonly NAME[=VALUE] ...\n\
+         Use -p to inspect bindings.",
+        "readonly limit=10",
+    ),
+    page(
+        &["mapfile", "readarray"],
+        "Read records into an array",
+        "mapfile [-t] [-d DELIM] [ARRAY] | readarray [-t] [ARRAY]\n\
+         -t strips delimiters. Defaults to newline-delimited records in MAPFILE.",
+        "mapfile -t lines <notes.txt",
+    ),
+];

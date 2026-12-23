@@ -2,7 +2,7 @@ use super::mounts::resolve_source;
 use crate::{Shell, ShellIo, platform::volumes};
 use std::{ffi::OsString, io};
 
-const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 Usage: blkid [-s TAG]... [-o full|value|device] [DEVICE ...]
        blkid -L LABEL | -U UUID
 Tags: UUID, LABEL, TYPE. Device lookups print a Windows volume GUID path.

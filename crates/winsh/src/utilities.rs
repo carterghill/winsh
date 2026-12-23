@@ -32,6 +32,12 @@ mod pkg;
 #[cfg(windows)]
 mod units;
 
+#[cfg(windows)]
+pub(crate) use {
+    blkid::HELP as BLKID_HELP, df::HELP as DF_HELP, diskimage::HELP as DISKIMAGE_HELP,
+    du::HELP as DU_HELP, lsblk::HELP as LSBLK_HELP,
+};
+
 /// Utilities bundled in winsh. Embedders can run them with explicit session I/O.
 #[derive(Clone, Copy)]
 pub enum Utility {

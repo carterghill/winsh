@@ -36,6 +36,8 @@ cargo run
 Then enter commands in winsh:
 
 ~~~sh
+help
+man ls  # Show the options and examples for ls
 pwd
 ls
 cat Cargo.toml
@@ -46,6 +48,12 @@ cd ~
 rustc --version
 exit
 ~~~
+
+Type `help` for a short tour or `help --all` for the full offline index.
+Use `man [COMMAND]` to read about a command or topic.
+Try `man prompt` to decode the Git indicators, `man winshrc` to save your
+settings, or `man -k volume` to find Windows storage commands. Press Tab
+after `man` and a space to complete a topic. [Using the manual](docs/shell.md#using-the-manual)
 
 Use forward slashes in paths, or single-quote Windows paths containing
 backslashes: `cd 'C:\Program Files'`. Native programs on PATH run by name;

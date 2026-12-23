@@ -37,7 +37,7 @@ const COLUMNS: &[&str] = &[
     "PHY-SEC",
     "TRIM",
 ];
-const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 Usage: lsblk [OPTION]... [DEVICE]...
 List Windows disks, partitions and mount points.
   -a, --all             include empty removable devices

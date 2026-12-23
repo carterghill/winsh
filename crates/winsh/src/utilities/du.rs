@@ -16,7 +16,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_READ_ATTRIBUTES,
 };
 
-const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 Usage: du [OPTION]... [FILE]...
   -s, --summarize           show a total for each operand
   -a, --all                 show individual files as well as directories

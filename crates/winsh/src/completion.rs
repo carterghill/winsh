@@ -49,7 +49,13 @@ impl CompletionContext {
         let split = token.rfind(path::is_separator).map_or(0, |index| index + 1);
         let (parent, prefix) = token.split_at(split);
         let mut names = BTreeSet::new();
-        if tilde && token == "~" && self.home.is_some() {
+        if target == Target::Manual {
+            names.extend(
+                crate::manual::names()
+                    .filter(|name| name.starts_with(&token))
+                    .map(str::to_owned),
+            );
+        } else if tilde && token == "~" && self.home.is_some() {
             names.insert("~/".to_owned());
         } else if target == Target::Command && parent.is_empty() {
             let commands = builtins::names().chain(Utility::COMMANDS.iter().map(|(name, _)| *name));

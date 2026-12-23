@@ -83,6 +83,38 @@ impl Fixture {
     }
 }
 
+#[test]
+fn manual_is_searchable_and_uses_shell_streams() {
+    let mut f = Fixture::new();
+    assert_eq!(f.run("help").status(), 0);
+    assert!(f.out().contains("man winshrc"));
+    assert_eq!(f.run("man grep >page; help grep >other").status(), 0);
+    let page = fs::read_to_string(f.root.0.join("page")).unwrap();
+    assert!(page.contains("grep -inE"));
+    assert_eq!(page, fs::read_to_string(f.root.0.join("other")).unwrap());
+    assert_eq!(f.run("man -k GIT | grep '^prompt '").status(), 0);
+    assert!(f.out().contains("read Git status"));
+    assert!(f.err().is_empty());
+    assert_eq!(f.run("man missing-topic").status(), 1);
+    assert_eq!(f.run("help -k missing-topic").status(), 1);
+    assert_eq!(f.run("man -k").status(), 2);
+    assert!(f.err().contains("no manual entry"));
+    assert!(!f.out().contains("missing-topic"));
+}
+
+#[test]
+fn manual_completion_distinguishes_topics_from_redirection_paths() {
+    let f = Fixture::new();
+    fs::write(f.root.0.join("project.txt"), "").unwrap();
+    let context = f.shell.completion_context();
+    for input in ["man pro", "true && help pro"] {
+        let candidates = context.candidates(input, "");
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].0, "prompt");
+    }
+    assert_eq!(context.candidates("man ls >pro", "")[0].0, "project.txt");
+}
+
 fn quote(value: impl AsRef<std::ffi::OsStr>) -> String {
     format!(
         "'{}'",

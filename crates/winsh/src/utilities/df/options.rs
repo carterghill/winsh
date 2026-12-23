@@ -6,7 +6,7 @@ pub(super) const FIELDS: &[&str] = &[
     "source", "fstype", "itotal", "iused", "iavail", "ipcent", "size", "used", "avail", "pcent",
     "file", "target",
 ];
-pub(super) const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 Usage: df [OPTION]... [FILE]...
 Report space on mounted volumes, or the volume containing each FILE.
   -a, --all                include aliases, unmounted and unavailable volumes

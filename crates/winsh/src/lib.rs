@@ -14,6 +14,7 @@ mod glob;
 mod ifs;
 mod jobs;
 mod language_builtins;
+mod manual;
 mod pipeline;
 mod platform;
 mod prompt;

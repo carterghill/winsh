@@ -18,7 +18,7 @@ use windows_sys::Win32::{
     Storage::Vhd::*,
 };
 
-const HELP: &str = "Usage: diskimage attach|path|detach [--] IMAGE\n\
+pub(crate) const HELP: &str = "Usage: diskimage attach|path|detach [--] IMAGE\n\
 attach connects an ISO, VHD or VHDX read-only and prints its Windows device path.\n\
 path prints an attached image's device path. detach disconnects the image.\n";
 

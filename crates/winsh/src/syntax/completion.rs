@@ -5,6 +5,7 @@ pub(crate) enum Target {
     Command,
     Path,
     Directory,
+    Manual,
 }
 
 /// Read up to the cursor. The surrounding script can still be incomplete.
@@ -77,6 +78,7 @@ pub(crate) fn completion_word(source: &str) -> Option<(Target, Word, Option<Quot
                             "if" | "then" | "elif" | "else" | "while" | "until" | "do" | "!" | "{",
                         ) => Target::Command,
                         Some("cd") => Target::Directory,
+                        Some("help" | "man") => Target::Manual,
                         _ => Target::Path,
                     };
                 }

@@ -1,0 +1,102 @@
+use super::{Page, page};
+
+pub(super) const PAGES: &[Page] = &[
+    page(
+        &["terminal"],
+        "Customize tab shortcuts, clipboard and terminal settings",
+        "In winsh-terminal, Ctrl+T opens a tab. Ctrl+Left and Ctrl+Right switch tabs.\n\
+         Ctrl+Shift+C copies the selection or visible screen. Ctrl+Shift+V pastes.\n\
+         Edit keymap.json for shortcuts and settings.json for appearance and shell\n\
+         autosuggestions. Both files live in %APPDATA%\\winsh.",
+        "cat \"$APPDATA/winsh/keymap.json\"",
+    ),
+    page(
+        &["update"],
+        "Install the latest stable winsh release",
+        "update\n\
+         Checks GitHub and installs a newer release without confirmation. The shell\n\
+         and terminal installation must be writable. Open tabs stay open. This tab\n\
+         switches at a prompt once jobs are cleared. See man version.",
+        "version\n    update",
+    ),
+    page(
+        &["pkg"],
+        "Install Windows packages with WinGet",
+        "pkg install NAME-OR-ID\n\
+         Quote names with spaces. For multiple matches use Up/Down and Enter or\n\
+         Esc to cancel. python3 installs the Python manager and Python 3.\n\
+         An installer may request administrator access.",
+        "pkg install python3\n    pkg install Git.Git",
+    ),
+    page(
+        &["ip"],
+        "Show local and public IP addresses",
+        "ip [--local]\n\
+         --local prints active adapter addresses on one line and works offline.\n\
+         Without it winsh also contacts api64.ipify.org for your public address.",
+        "ip --local",
+    ),
+    page(
+        &["blkid"],
+        "Find volume IDs and filesystem labels",
+        crate::utilities::BLKID_HELP,
+        "blkid -L DATA",
+    ),
+    page(
+        &["df"],
+        "Report free space on volumes",
+        crate::utilities::DF_HELP,
+        "df -h .",
+    ),
+    page(
+        &["du"],
+        "Measure disk space used by files and directories",
+        crate::utilities::DU_HELP,
+        "du -sh .",
+    ),
+    page(
+        &["lsblk"],
+        "List disks, partitions and volume mount points",
+        crate::utilities::LSBLK_HELP,
+        "lsblk -f",
+    ),
+    page(
+        &["diskimage"],
+        "Attach a read-only ISO, VHD or VHDX disk image",
+        crate::utilities::DISKIMAGE_HELP,
+        "diskimage attach setup.iso\n    diskimage detach setup.iso",
+    ),
+    page(
+        &["findmnt"],
+        "Find local volume mount paths",
+        "findmnt [-n] [-o TARGET,SOURCE,FSTYPE] [-T PATH | -M MOUNTPOINT]\n\
+         -T finds the containing mount, -M requires an exact match. -n hides headings.\n\
+         -o selects columns in order.",
+        "findmnt -T .",
+    ),
+    page(
+        &["mount"],
+        "List volumes or assign a local mount path",
+        "mount [--] [SOURCE TARGET]\n\
+         Omit both arguments to list mounts. Use a volume GUID path from findmnt\n\
+         or an existing mount as SOURCE. TARGET must be an unused drive letter or\n\
+         an empty NTFS directory. Changing mounts can require elevation.",
+        "mount",
+    ),
+    page(
+        &["mountpoint"],
+        "Test for an exact volume mount point",
+        "mountpoint [-q|--quiet] [--] PATH\n\
+         -q suppresses normal output. Status 0 means mounted, 32 an ordinary path\n\
+         and 1 a lookup error.",
+        "mountpoint C:/",
+    ),
+    page(
+        &["umount"],
+        "Remove a volume mount path",
+        "umount [--] TARGET\n\
+         Remove a drive letter or folder mount. Other paths and the underlying\n\
+         folder remain. Check the target with findmnt first.",
+        "umount C:/mounts/data",
+    ),
+];

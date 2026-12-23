@@ -4,6 +4,33 @@ The shell implements scripts, navigation, redirections, streaming pipelines,
 background jobs, and foreground job control. It is a supported subset of Bash, with Windows
 paths and programs.
 
+## Using the manual
+
+Type `help` at the prompt for a short tour. Winsh prints a one-line reminder
+when starting a fresh interactive session with terminal input and output.
+The manual ships inside the shell and works offline. Use `man [COMMAND]`
+with a command or topic name. For example, `man ls` explains how
+to list files and directories.
+
+~~~sh
+help --all             # List names and summaries
+man -k file            # Search names and summaries, ignoring case
+man grep               # Read supported options and examples
+help prompt            # Understand the Git indicators
+man winshrc            # Save changes between sessions
+man pipelines          # Connect commands and redirect output
+man terminal           # Explore winsh-terminal on Windows
+~~~
+
+`help` and `man` accept the same arguments. Try typing `man pro` and pressing
+Tab to complete `prompt`. Pages cover the built-ins and utilities in this
+build. Aliases, functions and external programs have no separate pages.
+Use `command -v NAME` to see how a name resolves in your session.
+
+Output can be piped or redirected like any other built-in. A successful
+lookup returns 0. An unknown topic or empty search result returns 1, and
+invalid usage returns 2. Diagnostics go to stderr.
+
 ## Running commands
 
 Run `cargo run` to start an interactive session, or `cargo run -- -c 'pwd'`

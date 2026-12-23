@@ -13,6 +13,7 @@ use platform::volumes::{self, Mount};
 use unicode_width::UnicodeWidthStr;
 
 mod options;
+pub(crate) use options::HELP;
 
 #[derive(Clone, Copy, Default)]
 struct Space {

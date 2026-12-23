@@ -17,6 +17,7 @@ Usage: winsh [--help | --version]
        winsh --utility <name> [arguments...]
 
 With no arguments, read commands from the terminal or standard input.
+At the prompt, use help for a tour, man [COMMAND] for details, or man -k [KEYWORD] to search.
 Bundled utilities include cat, cp, grep, ls, mkdir, mv, rm, and touch.
 On Windows, use pkg install python3 or pkg install <WinGet-package-ID>.
 Use update on Windows to check for a newer winsh release.
@@ -180,6 +181,18 @@ fn run() -> io::Result<i32> {
                 writeln!(io::stderr(), "winsh dev build {label}")?;
             }
             let input = interactive::Input::new(interactive)?;
+            if interactive
+                && reply.is_none()
+                && io::stdout().is_terminal()
+                && io::stderr().is_terminal()
+            {
+                let hint = if cfg!(windows) {
+                    "Type 'help' for a tour, 'man [COMMAND]' for details, or 'update' to get the latest version."
+                } else {
+                    "Type 'help' for a tour or 'man [COMMAND]' for details."
+                };
+                writeln!(io::stderr(), "{hint}")?;
+            }
             if let Some(mut pipe) = reply {
                 pipe.write_all(b"OK")?;
             }

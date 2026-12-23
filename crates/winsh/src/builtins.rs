@@ -7,6 +7,8 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
         "cd",
         "pwd",
         "exit",
+        "help",
+        "man",
         "alias",
         "unalias",
         #[cfg(windows)]
@@ -34,6 +36,7 @@ pub(crate) fn dispatch(
         Some("pwd") => pwd(shell, args, io)?,
         Some("cd") => cd(shell, args, io)?,
         Some("exit") => exit(shell, args, io)?,
+        Some(name @ ("help" | "man")) => Outcome::Continue(crate::manual::run(name, args, io)?),
         #[cfg(windows)]
         Some("update") => Outcome::Continue(crate::update::run(shell, args, io)?),
         Some("version") => {

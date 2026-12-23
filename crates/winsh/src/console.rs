@@ -138,7 +138,9 @@ mod windows {
             if winapi_util::console::mode(&output).is_ok_and(|flags| {
                 flags & vt != 0 || winapi_util::console::set_mode(&output, flags | vt).is_ok()
             }) {
-                let _ = write!(output, "\x1b]9;9;\"{path}\"\x1b\\");
+                // A crashed VT app may have left Kitty keyboard modes pushed.
+                // Return to native input before the shell reads the next line.
+                let _ = write!(output, "\x1b[<65535u\x1b]9;9;\"{path}\"\x1b\\");
             }
         }
     }

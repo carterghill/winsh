@@ -104,10 +104,10 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | Shift+Alt+Left / Shift+Alt+Right | Extend or shrink the selection using the same word boundaries as Alt+Left / Alt+Right. |
 | Tab's × or Ctrl+Shift+W | Close that tab or the active tab, respectively. Closing the last tab closes the window. |
 | Text, Enter, Backspace | Console input and editing supplied by the hosted program. |
-| Shift+Enter | Insert a newline at the winsh prompt or in the Codex composer. Plain Enter still submits. |
+| Shift+Enter | Insert a newline at the winsh prompt or in the Codex composer. Apps that request Kitty keyboard disambiguation receive a distinct Shift+Enter key and decide what it does. |
 | Ctrl+letter | Send the shortcut to the hosted program unless Winsh has a binding for it. In Codex, Ctrl+J inserts a newline. In Nano, Ctrl+X exits and prompts to save a modified buffer. |
 | Arrow keys, Home/End, Insert/Delete, F1–F12 | Forward the key and its modifiers to the hosted program. In VT mode, arrow keys also follow the application's cursor mode. |
-| Ctrl+C | Send an interrupt through ConPTY; winsh keeps the session open. |
+| Ctrl+C | Interrupt a foreground command. Apps that request Kitty keyboard disambiguation receive Ctrl+C as a key event. |
 | Ctrl+Z | Stop a foreground winsh job. At the shell prompt, send Windows end-of-input. |
 | Ctrl+Shift+V or Shift+Insert | Paste Unicode clipboard text. At the winsh prompt, plain single-line text is inserted in one edit even when it wraps. Applications that request bracketed paste receive it. |
 | Drop files or folders from File Explorer | Insert their full paths at the cursor in the active tab. Each path is quoted and multiple paths are separated by spaces. Press Enter when the command is ready. |
@@ -174,7 +174,18 @@ Ctrl+J will switch tabs immediately in open windows. Deleting a binding
 returns that combination to normal terminal input. An invalid edit keeps the
 last working bindings active. [Default keymap and supported actions](../crates/winsh-terminal/assets/keymap.json)
 
-When ConPTY requests native keyboard input, Winsh forwards the virtual key,
+Applications can opt into the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
+Winsh supports disambiguating modified keys, reporting repeats and releases,
+alternate layout keys, reporting all keys as escape sequences, and including
+associated text. For example, Antigravity CLI requests disambiguation, so
+Shift+Enter, Enter and Ctrl+J reach it as three different inputs. Windows
+shortcuts and terminal key bindings still take precedence.
+
+Each tab keeps separate keyboard modes for the main and alternate screens.
+An app can query, push, update and pop those modes. When winsh returns to
+its prompt it clears any modes left on the active screen by a crashed app.
+
+By default, when ConPTY requests native keyboard input, Winsh forwards the virtual key,
 scan code, Unicode character, modifiers, press or release, and repeat count.
 This lets applications distinguish Ctrl+J from Enter and Ctrl+I from Tab.
 For ordinary pastes in this mode, Winsh sends non-ASCII characters as Unicode

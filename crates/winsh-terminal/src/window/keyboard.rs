@@ -7,6 +7,8 @@ use windows_sys::Win32::{
     UI::Input::KeyboardAndMouse::*,
 };
 
+pub(super) mod kitty;
+
 pub(super) struct KeyboardState(pub(super) [u8; 256]);
 
 impl KeyboardState {
@@ -64,17 +66,8 @@ impl KeyboardState {
         // Other releases query the layout without altering pending composition.
         let alt_release = !down && code == VK_MENU;
         let mut units = [0; 16];
-        // SAFETY: both buffers have the lengths required by ToUnicode.
-        let count = unsafe {
-            ToUnicode(
-                u32::from(code),
-                if alt_release { scan | 0x8000 } else { scan },
-                self.0.as_ptr(),
-                units.as_mut_ptr(),
-                units.len() as i32,
-                if down || alt_release { 0 } else { 4 },
-            )
-        };
+        let scan_code = if alt_release { scan | 0x8000 } else { scan };
+        let count = self.translate(code, scan_code, down || alt_release, &mut units);
         // Non-text and dead keys still have a physical key event, with Uc=0.
         let characters = if count > 0 {
             &units[..count as usize]
@@ -86,6 +79,21 @@ impl KeyboardState {
             write_native_key(&mut bytes, code, scan, *unit, down, state, repeat);
         }
         bytes
+    }
+
+    fn translate(&self, code: u16, scan: u32, commit: bool, units: &mut [u16; 16]) -> i32 {
+        // SAFETY: both buffers have the lengths required by ToUnicode.
+        // Bit 2 lets us query layout alternatives without consuming dead keys.
+        unsafe {
+            ToUnicode(
+                u32::from(code),
+                scan,
+                self.0.as_ptr(),
+                units.as_mut_ptr(),
+                units.len() as i32,
+                if commit { 0 } else { 4 },
+            )
+        }
     }
 }
 

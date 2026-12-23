@@ -802,6 +802,12 @@ fn winsh_controls_foreground_and_background_jobs() {
 #[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_shift_enter_edits_a_second_line_before_execution() {
     let h = Harness::shell(Path::new(""));
+    // Simulate an interrupted VT app that left nested keyboard modes active.
+    h.terminal.lock().unwrap().process(b"\x1b[>5u\x1b[>31u");
+    h.enter("echo returning-to-prompt");
+    h.wait_for("\nreturning-to-prompt");
+    wait_for_prompt(&h);
+    assert_eq!(h.terminal.lock().unwrap().kitty_keyboard_flags(), 0);
     h.session
         .write(b"echo first-part\x1b[13;28;13;1;16;1_echo second-part".to_vec())
         .unwrap();

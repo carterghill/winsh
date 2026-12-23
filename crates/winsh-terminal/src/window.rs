@@ -526,6 +526,16 @@ impl State {
         self.current().terminal.lock().unwrap().paste_mode()
     }
 
+    fn send_text(&mut self, text: String) {
+        let flags = self
+            .current()
+            .terminal
+            .lock()
+            .unwrap()
+            .kitty_keyboard_flags();
+        self.send(keyboard::kitty::committed_text(text, flags));
+    }
+
     fn shortcut(&mut self, code: u16, modifiers: Modifiers, repeat: bool, hwnd: HWND) -> bool {
         let Some(action) = self.keymap.action(code, modifiers) else {
             return false;
@@ -612,7 +622,12 @@ impl State {
             return true;
         }
         let terminal = self.current().terminal.lock().unwrap();
-        let bytes = if terminal.win32_input_mode() {
+        let flags = terminal.kitty_keyboard_flags();
+        let bytes = if flags != 0
+            && let Some(bytes) = keyboard.kitty_key(code, lparam, down, flags)
+        {
+            bytes
+        } else if terminal.win32_input_mode() {
             keyboard.encode(code, lparam, down)
         } else if down
             && let Some(bytes) =
@@ -623,6 +638,9 @@ impl State {
             return false;
         };
         drop(terminal);
+        if bytes.is_empty() {
+            return true;
+        }
         if down && !matches!(code, VK_SHIFT | VK_CONTROL | VK_MENU) {
             self.send(bytes);
         } else {
@@ -1228,7 +1246,7 @@ unsafe extern "system" fn window_proc(
                 if message == WM_SYSCHAR && !text.is_empty() {
                     text.insert(0, '\x1b');
                 }
-                (*state).send(text.into_bytes());
+                (*state).send_text(text);
                 0
             }
             WM_UNICHAR if !state.is_null() => {
@@ -1236,7 +1254,7 @@ unsafe extern "system" fn window_proc(
                     return 1;
                 }
                 if let Some(ch) = char::from_u32(wparam as u32) {
-                    (*state).send(ch.to_string().into_bytes());
+                    (*state).send_text(ch.to_string());
                 }
                 0
             }
@@ -1632,7 +1650,7 @@ mod tests {
     }
 
     #[test]
-    fn console_child_distinguishes_control_letters_and_modified_enter() {
+    fn console_child_switches_between_kitty_and_native_keyboard_input() {
         let program = std::env::current_exe().unwrap();
         let args = [
             "--ignored",
@@ -1657,7 +1675,24 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
         };
-        wait_for("reading keys");
+        wait_for("reading kitty keys");
+        assert_eq!(terminal.lock().unwrap().kitty_keyboard_flags(), 5);
+        let mut keys = KeyboardState([0; 256]);
+        keys.0[VK_SHIFT as usize] = 0x80;
+        keys.0[VK_LSHIFT as usize] = 0x80;
+        assert!(state.terminal_key(VK_SHIFT, 0x2a0001, true, &keys));
+        for down in [true, false] {
+            assert!(state.terminal_key(VK_RETURN, 0x1c0001, down, &keys));
+        }
+        let keys = KeyboardState([0; 256]);
+        assert!(state.terminal_key(VK_SHIFT, 0x2a0001, false, &keys));
+        for code in [VK_RETURN, VK_TAB, VK_BACK, VK_ESCAPE] {
+            for down in [true, false] {
+                assert!(state.terminal_key(code, 1, down, &keys));
+            }
+        }
+        wait_for("reading native keys");
+        assert_eq!(terminal.lock().unwrap().kitty_keyboard_flags(), 0);
         assert!(terminal.lock().unwrap().win32_input_mode());
         for (code, scan, modifier) in [
             (VK_J, 0x24, VK_CONTROL),
@@ -1681,15 +1716,41 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "native keyboard input fixture, launched inside ConPTY"]
+    #[ignore = "keyboard input fixture, launched inside ConPTY"]
     fn read_console_keys() {
+        use std::io::{Read, Write};
         use windows_sys::Win32::System::Console::*;
+        // SAFETY: only this fixture uses its pseudoconsole's input/output modes.
+        unsafe {
+            assert_ne!(
+                SetConsoleMode(
+                    GetStdHandle(STD_INPUT_HANDLE),
+                    ENABLE_VIRTUAL_TERMINAL_INPUT
+                ),
+                0
+            );
+            assert_ne!(
+                SetConsoleMode(
+                    GetStdHandle(STD_OUTPUT_HANDLE),
+                    ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+                ),
+                0
+            );
+        }
+        // A VT reader requests disambiguation and alternate layout keys.
+        println!("\x1b[>5u\x1b[?ureading kitty keys");
+        io::stdout().flush().unwrap();
+        const EXPECTED: &[u8] = b"\x1b[?5u\x1b[13;2u\r\t\x7f\x1b[27u";
+        let mut bytes = [0; EXPECTED.len()];
+        io::stdin().read_exact(&mut bytes).unwrap();
+        assert_eq!(bytes, EXPECTED);
+        print!("\x1b[<u");
         // SAFETY: this child is attached to the test's pseudoconsole. The buffer
         // holds one input record and the union is read only for keyboard events.
         unsafe {
             let handle = GetStdHandle(STD_INPUT_HANDLE);
             assert_ne!(SetConsoleMode(handle, 0), 0);
-            println!("reading keys");
+            println!("reading native keys");
             for (code, unit, flags) in [
                 (VK_J, 10, LEFT_CTRL_PRESSED),
                 (VK_RETURN, 13, SHIFT_PRESSED),

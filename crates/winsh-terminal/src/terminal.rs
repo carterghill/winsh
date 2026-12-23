@@ -1,3 +1,4 @@
+use crate::input::kitty::KeyboardMode;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use vt100::{Callbacks, Parser, Screen};
@@ -170,6 +171,10 @@ impl Terminal {
         self.parser.callbacks().win32_input_mode
     }
 
+    pub fn kitty_keyboard_flags(&self) -> u16 {
+        self.parser.callbacks().keyboard[usize::from(self.screen().alternate_screen())].flags()
+    }
+
     pub fn paste_mode(&self) -> crate::input::PasteMode {
         use crate::input::PasteMode;
         if self.screen().bracketed_paste() {
@@ -293,6 +298,7 @@ struct Responses {
     title: Option<String>,
     directory: Option<PathBuf>,
     win32_input_mode: bool,
+    keyboard: [KeyboardMode; 2],
 }
 
 impl Callbacks for Responses {
@@ -341,6 +347,14 @@ impl Callbacks for Responses {
         ch: char,
     ) {
         if i2.is_some() {
+            return;
+        }
+        if ch == 'u' {
+            self.keyboard[usize::from(screen.alternate_screen())].dispatch(
+                i1,
+                params,
+                &mut self.bytes,
+            );
             return;
         }
         if i1 == Some(b'?') && matches!(ch, 'h' | 'l') && params.contains(&&[9001][..]) {

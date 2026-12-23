@@ -101,6 +101,10 @@ impl Graphics {
                     bytes = &bytes[1..];
                     continue;
                 }
+                // vt100 consumes RIS without invoking the escape callback.
+                if bytes[0] == b'c' {
+                    parser.callbacks_mut().keyboard = Default::default();
+                }
                 parser.process(b"\x1b");
                 self.erase = 1;
             }

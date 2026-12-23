@@ -132,6 +132,53 @@ fn conpty_selects_native_keyboard_input_per_terminal() {
 }
 
 #[test]
+fn kitty_keyboard_modes_follow_the_screen_and_leave_native_input_intact() {
+    let mut t = Terminal::new(5, 20);
+    assert_eq!(
+        t.process(b"\x1b[?9001h\x1b[?u\x1b[c"),
+        b"\x1b[?0u\x1b[?1;2c"
+    );
+    t.process(b"\x1b[>");
+    assert_eq!(t.process(b"5u\x1b[?u"), b"\x1b[?5u");
+    assert_eq!(t.process(b"\x1b[?1049h\x1b[?u"), b"\x1b[?0u");
+    t.process(b"\x1b[>1u\x1b[=2;2u\x1b[=1;3u");
+    assert_eq!(t.kitty_keyboard_flags(), 2);
+    assert_eq!(t.process(b"\x1b[?1049l\x1b[?u"), b"\x1b[?5u");
+    assert_eq!(t.process(b"\x1b[?1049h\x1b[?u"), b"\x1b[?2u");
+    assert_eq!(
+        t.process(b"\x1b[<u\x1b[?u\x1b[?1049l\x1b[<u\x1b[?u"),
+        b"\x1b[?0u\x1b[?0u"
+    );
+    assert!(t.win32_input_mode());
+    assert_eq!(t.screen().contents(), "");
+}
+
+#[test]
+fn kitty_keyboard_push_pop_is_bounded_and_ignores_unknown_flags() {
+    let mut t = Terminal::new(5, 20);
+    t.process(b"\x1b[=63u\x1b[=1;4u\x1b[>9;1u");
+    assert_eq!(t.kitty_keyboard_flags(), 31);
+    t.process(b"\x1b[>u\x1b[>5u\x1b[<2u");
+    assert_eq!(t.kitty_keyboard_flags(), 31);
+    for _ in 0..100 {
+        t.process(b"\x1b[>1u");
+    }
+    t.process(b"\x1b[<99u");
+    assert_eq!(t.kitty_keyboard_flags(), 0);
+}
+
+#[test]
+#[cfg(windows)]
+fn full_reset_clears_both_keyboard_stacks_across_reads() {
+    let mut t = Terminal::new(5, 20);
+    t.process(b"\x1b[>1u\x1b[?1049h\x1b[>5u\x1b");
+    assert_eq!(
+        t.process(b"c\x1b[?u\x1b[?1049h\x1b[?u"),
+        b"\x1b[?0u\x1b[?0u"
+    );
+}
+
+#[test]
 fn unicode_paste_tracks_native_and_bracketed_modes() {
     let mut terminal = Terminal::new(5, 20);
     let text = "• item\r\n— 🦀";

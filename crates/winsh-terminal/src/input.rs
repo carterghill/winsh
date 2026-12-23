@@ -1,5 +1,7 @@
 //! Encode terminal keys independently of the Windows event loop.
 
+pub(crate) mod kitty;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Key {
     Up,

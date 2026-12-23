@@ -113,7 +113,85 @@ impl<'a> Parser<'a> {
 
     fn command(&mut self) -> Result<SimpleCommand, ParseError> {
         self.skip_spaces();
-        self.finish_command(self.pos, None)
+        let start = self.pos;
+        if let Some(word) = self.powershell_assignment()? {
+            self.assignment_command(start, word)
+        } else {
+            self.finish_command(start, None)
+        }
+    }
+
+    fn powershell_assignment(&mut self) -> Result<Option<Word>, ParseError> {
+        let start = self.pos;
+        let mut scan = Parser::new(self.source, start, self.nesting);
+        if scan.peek() != Some('$') {
+            return Ok(None);
+        }
+        scan.pos += 1;
+        let braced = scan.peek() == Some('{');
+        if braced {
+            scan.pos += 1;
+        }
+        let mut name = String::new();
+        while let Some(character) = scan.peek()
+            && (character.is_ascii_alphanumeric() || character == '_')
+        {
+            name.push(character);
+            scan.pos += character.len_utf8();
+        }
+        if !valid_name(&name) {
+            return Ok(None);
+        }
+        if braced {
+            if scan.peek() != Some('}') {
+                return Ok(None);
+            }
+            scan.pos += 1;
+        }
+        scan.skip_spaces();
+        let append = scan.peek() == Some('+');
+        if append {
+            scan.pos += 1;
+        }
+        if scan.peek() != Some('=') || scan.following() == Some('=') {
+            return Ok(None);
+        }
+        scan.pos += 1;
+        let prefix = WordPart {
+            kind: WordPartKind::Text(format!("{name}{}=", if append { "+" } else { "" })),
+            span: start..scan.pos,
+        };
+        self.pos = scan.pos;
+        self.skip_trivia()?;
+        if !self.at_word_start() {
+            let kind = if self.peek().is_none() {
+                ParseErrorKind::Expected("assignment value")
+            } else {
+                ParseErrorKind::Unexpected("assignment value")
+            };
+            let length = self.peek().map_or(0, char::len_utf8);
+            return Err(self.error(kind, self.pos, length));
+        }
+        let mut word = self.word()?;
+        word.parts.insert(0, prefix);
+        word.span.start = start;
+        Ok(Some(word))
+    }
+
+    fn assignment_command(
+        &mut self,
+        start: usize,
+        word: Word,
+    ) -> Result<SimpleCommand, ParseError> {
+        let command = self.finish_command(start, Some(word))?;
+        if let Some(extra) = command.words.get(1) {
+            return Err(self.error(
+                ParseErrorKind::Unexpected("word after assignment value"),
+                extra.span.start,
+                extra.span.len(),
+            ));
+        }
+        Ok(command)
     }
 
     fn finish_command(

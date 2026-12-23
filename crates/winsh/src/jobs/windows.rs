@@ -1,5 +1,5 @@
 //! The worker waits on its bootstrap pipe until it belongs to the job object.
-//! All descendants then inherit containment, including native pipeline stages.
+//! Ordinary descendants inherit containment, including native pipeline stages.
 #![allow(unsafe_code)]
 use super::State;
 use std::{
@@ -41,7 +41,8 @@ impl Group {
         }
         let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
         // SAFETY: handles and the correctly sized limits structure remain live.
         if unsafe {
             SetInformationJobObject(

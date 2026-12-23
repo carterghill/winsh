@@ -160,8 +160,10 @@ Font in the Winsh profile's Appearance settings. [Bundled font and license](../c
 The screen is double buffered. Keyboard input and
 protocol replies share an input worker; the output worker parses directly into
 the screen model. ConPTY control and shutdown run independently of the window.
-Closing a session terminates its shell and descendants through a job object,
-and drains output while releasing ConPTY to avoid pipe deadlocks.
+Closing a session terminates its shell and ordinary descendants through a job
+object, and drains output while releasing ConPTY to avoid pipe deadlocks.
+Applications can explicitly detach background servers from the session so those
+processes continue running after the terminal closes.
 The [Winsh updater](shell.md#updating-winsh) keeps the same ConPTY session
 and window open, preserving scrollback and tab positions.
 

@@ -314,6 +314,101 @@ fn leading_call_operator_preserves_words_and_command_ranges() {
 }
 
 #[test]
+fn powershell_assignments_normalize_without_losing_quotes_or_source_ranges() {
+    use winsh::syntax::{CommandKind, parse_script};
+
+    for name in ["$value", "${value}"] {
+        for operator in ["=", "+="] {
+            for space in ["", " ", "\t"] {
+                let source = format!(
+                    r#"  {name}{space}{operator}{space}"$env:LOCALAPPDATA\two words\日本語" 2>errors # tail"#
+                );
+                let parsed = command(&source);
+                assert_eq!(parsed.words.len(), 1, "{source}");
+                assert_eq!(parsed.call_target, None);
+                assert_eq!(parsed.redirections.len(), 1);
+                let word = &parsed.words[0];
+                assert_eq!(word.span.start, 2);
+                assert_eq!(
+                    word.parts[0].kind,
+                    WordPartKind::Text(format!("value{operator}"))
+                );
+                assert_eq!(
+                    &source[word.parts[0].span.clone()],
+                    format!("{name}{space}{operator}")
+                );
+                assert!(matches!(word.parts[1].kind, WordPartKind::DoubleQuoted(_)));
+                assert_eq!(
+                    &source[word.parts[1].span.clone()],
+                    r#""$env:LOCALAPPDATA\two words\日本語""#
+                );
+                assert_eq!(
+                    &source[parsed.span.clone()],
+                    source[2..].split(" #").next().unwrap()
+                );
+                let script = parse_script(&source).unwrap();
+                assert_eq!(
+                    script.lists[0].pipelines[0].commands[0].kind,
+                    CommandKind::Simple(parsed)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn powershell_assignments_require_one_value_and_allow_continuation() {
+    use winsh::syntax::parse_script;
+
+    for source in ["$value =", "${value}=", "$value += # pending"] {
+        assert!(
+            parse_simple_command(source).unwrap_err().is_incomplete(),
+            "{source}"
+        );
+        assert!(
+            parse_script(source).unwrap_err().is_incomplete(),
+            "{source}"
+        );
+    }
+    for source in [
+        "$value = ; echo bad",
+        "$value = >out",
+        "$value = one two",
+        "$value = '' echo bad",
+    ] {
+        assert!(parse_simple_command(source).is_err(), "{source}");
+        assert!(parse_script(source).is_err(), "{source}");
+    }
+    assert_eq!(
+        words("$value = # continued\n 'two words'"),
+        ["value=two words"]
+    );
+}
+
+#[test]
+fn powershell_assignment_detection_respects_command_position_and_literal_targets() {
+    for (source, expected) in [
+        (
+            "echo $value = literal",
+            vec!["echo", "$value", "=", "literal"],
+        ),
+        ("'$value' = literal", vec!["$value", "=", "literal"]),
+        (r#""$value" = literal"#, vec!["$value", "=", "literal"]),
+        (r"\$value = literal", vec!["$value", "=", "literal"]),
+        ("& $value = literal", vec!["$value", "=", "literal"]),
+        (
+            "$value$other = literal",
+            vec!["$value$other", "=", "literal"],
+        ),
+        ("$1 = literal", vec!["$1", "=", "literal"]),
+        ("$value == literal", vec!["$value", "==", "literal"]),
+        ("value=one echo two", vec!["value=one", "echo", "two"]),
+    ] {
+        assert_eq!(words(source), expected, "{source}");
+    }
+}
+
+#[test]
 fn parses_pipelines_and_ordered_redirections_without_losing_quote_context() {
     use winsh::syntax::{PipeKind, RedirectionKind as R, parse_pipeline};
     let source = "  <'in file' program first 2>>errors second >out |& next 2>&1 | last # tail";

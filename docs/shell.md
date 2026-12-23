@@ -77,6 +77,24 @@ Use double quotes for paths that contain backslashes and expand variables.
 Single quotes keep the dollar sign literal. To expand a shell variable named
 `env` followed by a literal colon and text, write `${env}:text`.
 
+PowerShell-style scalar assignments also work, with optional spaces around
+`=` or `+=`. They set the same shell variables as Bash-style `name=value`.
+
+~~~sh
+$codexCli = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\codex.exe"
+& "$codexCli"
+$greeting = 'Hello'
+$greeting += ' world'
+~~~
+
+Targets accept `$name` or `${name}`, using letters, digits and underscores,
+with a letter or underscore first. Supply one value using winsh quoting and
+expansion rules; empty values need `''` or `""`. A newline after the assignment
+operator continues the value on the next line. Use `$(commands)` to capture
+command output. These are shell scalar assignments; use `export name` to pass
+them to child processes. PowerShell expressions and `$env:NAME` assignment
+targets are not supported.
+
 Unclosed quotes, trailing operators, and unfinished compound commands request another
 input line using the `> ` prompt. On Windows, Ctrl+C cancels pending input or
 interrupts the foreground job. At the prompt, `exit` leaves the shell and
@@ -400,6 +418,10 @@ shell's directory, variables, functions, and positional arguments. Its changes
 stay in that job. `wait` and `fg` return the pipeline or list's final status.
 A stop returns 148. The shell reports completion before the next prompt and
 retains recent exit statuses until collected. Exiting winsh cleans up its jobs.
+
+On Windows, applications can explicitly detach their own background processes,
+such as a Codex background server. These processes can outlive the launching job
+and terminal; they are not shell background jobs listed or controlled by `jobs`.
 
 On Windows, a background job launched at the prompt gets a private input pipe.
 The bundled `cat` and `grep` commands also use this pipe when launched directly

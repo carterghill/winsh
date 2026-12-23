@@ -115,6 +115,14 @@ The following word expands to a single command name. A bare `&` without a
 target is a syntax error. In `& "$env:USERPROFILE\tool.exe" arg`, the
 environment reference stays in the double-quoted text until expansion.
 
+At command position, `$name = value`, `${name}=value` and their `+=` forms
+normalize to one Bash-style assignment word. The prefix becomes unquoted
+`name=` or `name+=` text, with its original source span. The value retains
+its quote contexts and spans. Exactly one value word is required; redirections
+and command separators may follow. A missing value at end of input requests
+continuation. Quoted or escaped targets and ordinary command arguments retain
+their usual meaning.
+
 After a command, `&` terminates an asynchronous AND/OR list, including its
 pipelines. The next command can begin on the same line. Quoting or escaping
 `&` keeps it in a word. The operators `&&`, `|&`, `&>`, `&>>`, and `>&` keep

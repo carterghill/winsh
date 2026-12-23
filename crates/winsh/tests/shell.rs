@@ -384,6 +384,31 @@ fn background_lists_inherit_shell_state_and_isolate_changes() {
 
 #[cfg(windows)]
 #[test]
+fn explicitly_detached_children_outlive_their_shell_job() {
+    let mut fixture = Fixture::new();
+    fixture
+        .shell
+        .set_job_executable(env!("CARGO_BIN_EXE_winsh").into());
+    assert_eq!(
+        fixture.run(&format!("{} spawn-detached & wait %1", quote(helper()))),
+        Outcome::Continue(0),
+        "{}",
+        fixture.err()
+    );
+    drop(fixture.shell);
+    fs::write(fixture.root.0.join("release"), b"go").unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !fixture.root.0.join("passed").is_file() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "detached child did not survive its shell job"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[cfg(windows)]
+#[test]
 #[allow(unsafe_code)]
 fn shell_shutdown_reaps_a_stopped_jobs_native_descendants() {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -891,6 +916,95 @@ fn call_operator_runs_a_quoted_environment_path_and_forwards_arguments() {
         Outcome::Continue(37)
     );
     assert!(f.err().is_empty());
+}
+
+#[test]
+fn powershell_assignment_runs_an_environment_path_and_forwards_arguments() {
+    let mut fixture = Fixture::new();
+    let local_app_data = fixture.root.0.join("local app data 日本語");
+    let links = local_app_data.join("Microsoft/WinGet/Links");
+    fs::create_dir_all(&links).unwrap();
+    fs::copy(helper(), links.join("codex.exe")).unwrap();
+    fixture.shell = Shell::with_environment(
+        fixture.root.0.clone(),
+        [(
+            OsString::from("LOCALAPPDATA"),
+            local_app_data.into_os_string(),
+        )],
+    )
+    .unwrap();
+    let assignment = if cfg!(windows) {
+        r#"$codexCli = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\codex.exe""#
+    } else {
+        r#"$codexCli = "$env:LOCALAPPDATA/Microsoft/WinGet/Links/codex.exe""#
+    };
+    assert_eq!(
+        fixture.run(assignment),
+        Outcome::Continue(0),
+        "{}",
+        fixture.err()
+    );
+    assert!(fixture.out().is_empty());
+    assert_eq!(
+        fixture.run(r#"& "$codexCli" args "two words" '' 日本語"#),
+        Outcome::Continue(0),
+        "{}",
+        fixture.err()
+    );
+    assert_eq!(fixture.out(), "two words\0\0日本語\0");
+    assert!(fixture.err().is_empty());
+}
+
+#[test]
+fn powershell_assignments_share_scalar_expansion_and_shell_variable_state() {
+    let mut fixture = Fixture::new();
+    let result = fixture.run(r#"
+        unset WINSH_PS_VALUE
+        source='two words * 日本語'
+        $WINSH_PS_VALUE = $source
+        printf '<%s>' "$WINSH_PS_VALUE" "$env:WINSH_PS_VALUE"
+        export WINSH_PS_VALUE
+        ${WINSH_PS_VALUE}+=' & more'
+        printf '<%s>' "$env:WINSH_PS_VALUE"
+        $WINSH_PS_VALUE= # continued
+            $(printf '%s' 'captured ; & *')
+        printf '<%s>' "$WINSH_PS_VALUE"
+        $WINSH_PS_VALUE = '$source'
+        printf '<%s>' "$WINSH_PS_VALUE"
+        $WINSH_PS_VALUE = ''
+        printf '<%s>' "$WINSH_PS_VALUE"
+        update() { local WINSH_PS_VALUE=local; $WINSH_PS_VALUE = changed; printf '<%s>' "$WINSH_PS_VALUE"; }
+        update
+        printf '<%s>' "$WINSH_PS_VALUE"
+    "#);
+    assert_eq!(result, Outcome::Continue(0), "{}", fixture.err());
+    assert_eq!(
+        fixture.out(),
+        "<two words * 日本語><><two words * 日本語 & more><captured ; & *><$source><><changed><>"
+    );
+    assert!(fixture.err().is_empty());
+}
+
+#[test]
+fn powershell_assignments_respect_readonly_variables_and_parse_before_execution() {
+    let mut fixture = Fixture::new();
+    assert_eq!(
+        fixture.run("readonly WINSH_PS_VALUE=before; $WINSH_PS_VALUE = after"),
+        Outcome::Continue(1)
+    );
+    assert!(fixture.err().contains("WINSH_PS_VALUE: readonly variable"));
+    assert_eq!(
+        fixture.run("printf '%s' \"$WINSH_PS_VALUE\""),
+        Outcome::Continue(0)
+    );
+    assert_eq!(fixture.out(), "before");
+
+    let mut fixture = Fixture::new();
+    assert_eq!(
+        fixture.run("echo should-not-run; $value = one two"),
+        Outcome::Continue(2)
+    );
+    assert!(fixture.out().is_empty());
 }
 
 #[test]

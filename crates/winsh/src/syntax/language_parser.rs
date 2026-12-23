@@ -449,6 +449,12 @@ impl Parser<'_> {
                 }
             }
             let start = self.pos;
+            if let Some(word) = self.powershell_assignment()? {
+                return Ok(Command {
+                    kind: CommandKind::Simple(self.assignment_command(start, word)?),
+                    redirections: Vec::new(),
+                });
+            }
             let possible_name = self.word()?;
             self.skip_spaces();
             if plain(&possible_name).is_some_and(valid_name) && self.peek() == Some('(') {

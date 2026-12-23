@@ -23,7 +23,8 @@ pub(super) const PAGES: &[Page] = &[
         "Quote Windows paths and run native programs",
         "Use forward slashes or single-quote literal backslashes. Double quotes\n\
          allow variable expansion. Use ./ for programs in the current directory.\n\
-         A leading & invokes a command. A trailing & starts a background job.",
+         A leading & invokes a command. A trailing & starts a background job.\n\
+         Assign scalars with name=value or $name = value; quote spaces in values.",
         "cd 'C:\\Program Files'\n    & './my program.exe'",
     ),
     page(

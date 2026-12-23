@@ -5,19 +5,26 @@ use std::{
     env,
     ffi::OsString,
     io::{self, BufRead, IsTerminal, Write},
+    os::windows::{
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        process::CommandExt,
+    },
     path::Path,
-    process::Command,
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, WAIT_OBJECT_0},
+    Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
         Console::{
             CONSOLE_SCREEN_BUFFER_INFO, GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE,
         },
-        Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+        Threading::{
+            CREATE_BREAKAWAY_FROM_JOB, DETACHED_PROCESS, OpenProcess, PROCESS_SYNCHRONIZE,
+            PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+        },
     },
 };
 use winsh_terminal::{
@@ -218,6 +225,33 @@ fn closing_a_session_terminates_its_native_descendants() {
     unsafe { CloseHandle(process) };
     assert_eq!(result, WAIT_OBJECT_0);
     assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn explicitly_detached_children_outlive_their_terminal_session() {
+    let harness = Harness::new();
+    harness.enter("spawn-detached");
+    harness.wait_for("DETACHED-READY");
+    let contents = harness.contents();
+    let process_id = contents
+        .split("DETACHED=")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap();
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, process_id) };
+    assert!(!handle.is_null());
+    let detached = unsafe { OwnedHandle::from_raw_handle(handle) };
+    drop(harness);
+    let status = unsafe { WaitForSingleObject(detached.as_raw_handle(), 100) };
+    let terminated = unsafe { TerminateProcess(detached.as_raw_handle(), 0) };
+    let finished = unsafe { WaitForSingleObject(detached.as_raw_handle(), 5_000) };
+    assert_eq!(status, WAIT_TIMEOUT);
+    assert_ne!(terminated, 0);
+    assert_eq!(finished, WAIT_OBJECT_0);
 }
 
 #[test]
@@ -1005,6 +1039,17 @@ fn fixture() {
         match line.as_str() {
             "quit" => break,
             "size" => print_size(),
+            "spawn-detached" => {
+                let child = Command::new(env::current_exe().unwrap())
+                    .args(["--ignored", "--exact", "descendant_fixture", "--nocapture"])
+                    .creation_flags(CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap();
+                println!("DETACHED={} DETACHED-READY", child.id());
+            }
             "spawn" => {
                 let mut child = Command::new(env::current_exe().unwrap())
                     .args(["--ignored", "--exact", "descendant_fixture", "--nocapture"])

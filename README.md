@@ -184,6 +184,11 @@ On Windows, install Rust through [rustup](https://rustup.rs/) with the MSVC host
 toolchain, plus the Visual Studio C++ build tools and Windows SDK needed for
 linking. See the [Rust installation guide](https://www.rust-lang.org/tools/install).
 
+The `dev.cmd` and `compile.cmd` launchers initialize the Visual Studio C++ build
+environment and put its linker before tools from MSYS2 or Git on `PATH`.
+If the tools are missing or the installation is incomplete, use Visual Studio
+Installer to install or repair the **Desktop development with C++** workload.
+
 The development toolchain follows **stable**, with `rustfmt`, Clippy, and
 `rust-src` for editor analysis. Rustup selects it from `rust-toolchain.toml`; it
 may download the toolchain on a new machine. Keep it current with:

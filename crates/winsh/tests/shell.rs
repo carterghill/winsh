@@ -103,6 +103,22 @@ fn manual_is_searchable_and_uses_shell_streams() {
 }
 
 #[test]
+#[cfg(windows)]
+fn help_lists_both_configuration_files() {
+    let mut f = Fixture::new();
+    assert_eq!(f.run("help").status(), 0);
+    for file in ["winshrc", "settings.json"] {
+        assert!(f.out().contains(&format!("man {file}")));
+        assert_eq!(f.run(&format!("help {file}")).status(), 0);
+        assert!(
+            f.out()
+                .contains(&format!("notepad.exe \"$APPDATA/winsh/{file}\""))
+        );
+    }
+    assert!(f.err().is_empty());
+}
+
+#[test]
 fn manual_completion_distinguishes_topics_from_redirection_paths() {
     let f = Fixture::new();
     fs::write(f.root.0.join("project.txt"), "").unwrap();

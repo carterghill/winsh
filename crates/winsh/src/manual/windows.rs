@@ -2,12 +2,25 @@ use super::{Page, page};
 
 pub(super) const PAGES: &[Page] = &[
     page(
+        &["settings.json"],
+        "Configure terminal fonts, autosuggestions and the new tab folder",
+        "Winsh Terminal creates %APPDATA%\\winsh\\settings.json on first launch.\n\
+         Open windows apply saved changes automatically. Invalid edits leave the\n\
+         last valid terminal settings in effect.\n\n\
+         In the shell section, set autosuggestions to false to hide gray command\n\
+         previews at the next prompt. In the terminal section, set font_family\n\
+         and font_size_px to change the font. Set new_tab_directory.mode to\n\
+         current, home or custom. For custom, include an absolute path in the\n\
+         same object. See man winshrc for aliases and the welcome message.",
+        "notepad.exe \"$APPDATA/winsh/settings.json\"\n\n    {\n        \"shell\": { \"autosuggestions\": false },\n        \"terminal\": {\n            \"font_size_px\": 16,\n            \"new_tab_directory\": { \"mode\": \"home\" }\n        }\n    }",
+    ),
+    page(
         &["terminal"],
         "Customize tab shortcuts, clipboard and terminal settings",
         "In winsh-terminal, Ctrl+T opens a tab. Ctrl+Left and Ctrl+Right switch tabs.\n\
          Ctrl+Shift+C copies the selection or visible screen. Ctrl+Shift+V pastes.\n\
          Edit keymap.json for shortcuts and settings.json for appearance and shell\n\
-         autosuggestions. Both files live in %APPDATA%\\winsh.",
+         autosuggestions. Both files live in %APPDATA%\\winsh. See man settings.json.",
         "cat \"$APPDATA/winsh/keymap.json\"",
     ),
     page(

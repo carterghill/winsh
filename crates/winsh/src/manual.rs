@@ -20,14 +20,19 @@ At the prompt
 Shell guides
   man history        How do I reuse commands from earlier sessions?
   man prompt         What do the Git symbols and colors mean?
-  man winshrc        How do I keep my aliases between sessions?
   man paths          How do I run a program whose path contains spaces?
   man jobs           How do I run a command in the background?
   man pipelines      How do I send output to a file or another command?
+
+Configuration files
+  man winshrc        Change the welcome message, prompt and aliases
 ";
 
 #[cfg(windows)]
-const WINDOWS_TOUR: &str = "
+const WINDOWS_TOUR: &str =
+    "  man settings.json  Change the font, command suggestions and new tab folder
+  Both files live in %APPDATA%\\winsh.
+
 Windows guides
   man pkg            How do I install software with WinGet?
   man ip             How do I find my local and public IP addresses?

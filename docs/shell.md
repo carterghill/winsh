@@ -6,8 +6,9 @@ paths and programs.
 
 ## Using the manual
 
-Type `help` at the prompt for a short tour. Winsh prints a one-line reminder
-when starting a fresh interactive session with terminal input and output.
+Type `help` at the prompt for a short tour. The [default winshrc](../crates/winsh/winshrc)
+prints a reminder when loaded with terminal output. Edit or remove the welcome
+block in your own `winshrc` to change or hide it. Existing profiles are preserved.
 The manual ships inside the shell and works offline. Use `man [COMMAND]`
 with a command or topic name. For example, `man ls` explains how
 to list files and directories.
@@ -17,7 +18,8 @@ help --all             # List names and summaries
 man -k file            # Search names and summaries, ignoring case
 man grep               # Read supported options and examples
 help prompt            # Understand the Git indicators
-man winshrc            # Save changes between sessions
+man winshrc            # Customize the welcome message, prompt and aliases
+man settings.json      # Change fonts, suggestions and new tab behavior on Windows
 man pipelines          # Connect commands and redirect output
 man terminal           # Explore winsh-terminal on Windows
 ~~~

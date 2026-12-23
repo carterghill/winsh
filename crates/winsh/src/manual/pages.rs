@@ -28,12 +28,14 @@ pub(super) const PAGES: &[Page] = &[
     ),
     page(
         &["winshrc"],
-        "Save startup settings, aliases and functions",
-        "Add an alias like the one below to winshrc to keep it across sessions.\n\
-         Interactive sessions load winshrc after setting the default ls alias.\n\
-         Windows uses %APPDATA%\\winsh\\winshrc. Unix uses $XDG_CONFIG_HOME/winsh/winshrc\n\
-         or ~/.config/winsh/winshrc. Scripts and -c skip it. See man prompt.",
-        "alias ll='ls -A'\n    # Reload edits on Windows\n    source \"$APPDATA/winsh/winshrc\"",
+        "Customize the welcome message, prompt and aliases at startup",
+        "Winsh runs this script when you open an interactive shell. Scripts and\n\
+         winsh -c skip it. On Windows, edit %APPDATA%\\winsh\\winshrc. On Unix, use\n\
+         $XDG_CONFIG_HOME/winsh/winshrc or ~/.config/winsh/winshrc.\n\n\
+         Edit or remove the welcome block to change or hide the startup message.\n\
+         Add aliases on their own lines. See man prompt for prompt formatting.\n\
+         Open a new tab to apply changes or source the file to run it again.",
+        "# Edit on Windows\n    notepad.exe \"$APPDATA/winsh/winshrc\"\n    # Add this line to winshrc\n    alias ll='ls -A'\n    # Reload on Windows\n    source \"$APPDATA/winsh/winshrc\"",
     ),
     page(
         &["prompt"],

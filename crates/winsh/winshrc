@@ -1,3 +1,12 @@
+# Edit or remove this block to change the welcome message.
+if [ -t 1 ] && [ -t 2 ]; then
+    if [ "$(command -v update)" = update ]; then
+        echo "Type 'help' for a tour, 'man [COMMAND]' for details, or 'update' to get the latest version." >&2
+    else
+        echo "Type 'help' for a tour or 'man [COMMAND]' for details." >&2
+    fi
+fi
+
 # Enable one PROMPT assignment below.
 # Show the full working directory followed by a dollar sign.
 # PROMPT='%d $ '

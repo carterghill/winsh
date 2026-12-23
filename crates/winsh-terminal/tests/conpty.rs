@@ -278,6 +278,19 @@ fn winsh_pkg_chooses_an_exact_package_or_cancels_without_installing() {
     h.wait_for("winget install\n[--query]\n[one & two]");
     h.enter("pkg install blender | cat");
     h.wait_for("winget install\n[--query]\n[blender]");
+    h.enter("pkg install AntiGravity");
+    h.wait_for("Select a package  1/3");
+    h.session.write(b"\x1b[B".to_vec()).unwrap();
+    h.wait_for("> Google.AntigravityCLI");
+    h.session.write(b"\r".to_vec()).unwrap();
+    h.wait_for("winget install\n[--id]\n[Google.AntigravityCLI]\n[--exact]\n[--source]\n[winget]");
+    wait_for_prompt(&h);
+    h.enter("pkg install agy");
+    h.wait_for("Select a package  1/1");
+    h.session.write(b"\x1b".to_vec()).unwrap();
+    wait_for_prompt(&h);
+    h.enter("pkg install google.antigravity");
+    h.wait_for("winget install\n[--id]\n[Google.Antigravity]\n[--exact]");
     h.enter("exit 0");
     h.wait_for_exit(0);
 }
@@ -391,6 +404,57 @@ fn winsh_new_profile_and_custom_prompt_in_a_live_terminal() {
         .write(b"echo alpha bravo charlie\x1b[1;3D\x1b[1;3DX\x1b[1;3CY\r".to_vec())
         .unwrap();
     h.wait_for("\nalpha XbravoY charlie\nfolder-src [0]>");
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_late_git_redraw_reflows_multiline_input_and_preserves_cursor() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let root = tmp.path();
+    std::fs::create_dir(root.join(".git")).unwrap();
+    std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::create_dir(root.join("winsh")).unwrap();
+    std::fs::write(
+        root.join("winsh/winshrc"),
+        r#"cd "$APPDATA"
+PATH="$APPDATA;$PATH"
+label() { winsh_prompt_info; printf '%s' "$prompt_branch$prompt_git_changes$prompt_git_tracking"; }
+setopt PROMPT_SUBST
+PROMPT='%F{cyan}$(label)%f> '
+"#,
+    )
+    .unwrap();
+    // Hold the probe until the history entry is on screen with the cursor
+    // inside its second line. The new counts push the first line over 160.
+    std::fs::write(root.join("git.cmd"), r#"@echo off
+powershell.exe -NoProfile -Command "for ($i=0; $i -lt 200 -and !(Test-Path release); $i++) { Start-Sleep -Milliseconds 50 }; [Console]::Write('1 MM file'+[char]0+'? other')"
+"#).unwrap();
+    let history = root.join("history");
+    let first = format!("echo '{}", "a".repeat(143));
+    std::fs::write(&history, format!("#V2\n{first}\\nend'\n")).unwrap();
+    let h = Harness::shell_with_profile(&history, root);
+    h.wait_for("main …>");
+    h.session.write(b"\x1b[A\x1b[D\x1b[D".to_vec()).unwrap();
+    h.wait_for_screen("cursor inside end", |screen| {
+        screen.contents().contains("end'") && screen.cursor_position().1 == 2
+    });
+    let row = h.terminal.lock().unwrap().screen().cursor_position().0;
+    std::fs::write(root.join("release"), "").unwrap();
+    h.wait_for_screen("reflowed Git prompt", |screen| {
+        screen.cursor_position() == (row + 1, 2)
+            && screen
+                .contents()
+                .lines()
+                .map(str::trim_end)
+                .collect::<String>()
+                .contains(&format!("main +1 !1 ?1> {first}end'"))
+            && !screen.contents().contains("…")
+    });
+    h.session.write(b"X\r".to_vec()).unwrap();
+    h.wait_for("enXd'");
+    h.wait_for("\nenXd\n");
     h.enter("exit 0");
     h.wait_for_exit(0);
 }

@@ -12,9 +12,6 @@ use crate::{
     streams::Stream,
 };
 
-// APPINSTALLER_CLI_ERROR_MULTIPLE_APPLICATIONS_FOUND
-const MULTIPLE_MATCHES: i32 = 0x8A15_0016u32 as i32;
-
 pub(super) enum Choice {
     Query,
     Exact { id: String, source: String },
@@ -32,8 +29,8 @@ pub(super) fn choose(shell: &Shell, query: &OsStr, io: &mut ShellIo) -> io::Resu
         return Ok(Choice::Query);
     };
 
-    // "show --versions" uses WinGet's single-package matching rules. Keep
-    // the actual install attached to the console for progress and agreements.
+    // Search also finds commands and related packages that "show" hides
+    // when one display name matches exactly.
     io.out(format_args!("Looking up packages…"))?;
     io.output().flush()?;
     let result = lookup(shell, query, io);
@@ -43,16 +40,41 @@ pub(super) fn choose(shell: &Shell, query: &OsStr, io: &mut ShellIo) -> io::Resu
     if status == 130 {
         return Ok(Choice::Stop(status));
     }
-    if status != MULTIPLE_MATCHES {
+    if status != 0 {
         return Ok(Choice::Query);
     }
 
     let text = String::from_utf8_lossy(&bytes);
-    let rows = candidates(&text);
-    if rows.len() < 2 {
-        // Keep WinGet's diagnostic if the table is unfamiliar or truncated.
+    let mut rows = candidates(&text);
+    if rows.is_empty() {
         io.out(format_args!("{text}"))?;
-        return Ok(Choice::Stop(status));
+        io.err(format_args!(
+            "pkg: could not read search results. Use winget install --id <ID> -e.\n"
+        ))?;
+        return Ok(Choice::Stop(1));
+    }
+    let query = query.to_string_lossy().to_lowercase();
+    // Keep name and ID matches ahead of incidental tag matches, preserving
+    // WinGet's order within each group.
+    rows.sort_by_cached_key(|row| {
+        let id = row.id.to_lowercase();
+        if id == query {
+            0
+        } else if id.contains(&query) || row.name.to_lowercase().contains(&query) {
+            1
+        } else {
+            2
+        }
+    });
+    let first = &rows[0];
+    if (first.id.to_lowercase() == query
+        && rows.get(1).is_none_or(|r| r.id.to_lowercase() != query))
+        || (rows.len() == 1 && first.name.to_lowercase() == query)
+    {
+        return Ok(Choice::Exact {
+            id: first.id.into(),
+            source: first.source.into(),
+        });
     }
     let input = io.input_file()?;
     let _input_mode = ConsoleMode::input(&input)?;
@@ -75,10 +97,9 @@ pub(super) fn choose(shell: &Shell, query: &OsStr, io: &mut ShellIo) -> io::Resu
 fn lookup(shell: &Shell, query: &OsStr, io: &ShellIo) -> io::Result<(i32, Vec<u8>)> {
     let args = [
         "winget.exe".into(),
-        "show".into(),
+        "search".into(),
         "--query".into(),
         OsString::from(query),
-        "--versions".into(),
         "--disable-interactivity".into(),
     ];
     let (reader, writer) = io::pipe()?;
@@ -109,26 +130,33 @@ fn candidates(text: &str) -> Vec<Candidate<'_>> {
         if line.starts_with("---") && line.bytes().all(|b| b == b'-') {
             break;
         }
-        header = line.trim_end();
+        header = line.rsplit('\r').next().unwrap_or_default().trim_end();
     }
-    let Some((first_two, _)) = header.rsplit_once(' ') else {
+    // Name, Id, Version, optional Match, Source. Match may be blank.
+    let columns: Vec<_> = header
+        .match_indices(|c: char| !c.is_whitespace())
+        .filter(|(i, _)| *i == 0 || header[..*i].ends_with(' '))
+        .map(|(i, _)| header[..i].width())
+        .collect();
+    let [0, id_start, version_start, middle @ .., source_start] = columns.as_slice() else {
         return vec![];
     };
-    let Some((first, _)) = first_two.trim_end().rsplit_once(' ') else {
+    if middle.len() > 1 {
         return vec![];
-    };
-    let id_start = first.width() + 1;
-    let source_start = first_two.width() + 1;
+    }
     let mut rows = Vec::new();
     for line in lines {
-        if line.is_empty() || line.contains("--id ") {
+        if line.is_empty() {
             break;
         }
-        let Some((name, rest)) = split_column(line, id_start) else {
-            break;
+        let Some((name, rest)) = split_column(line, *id_start) else {
+            return vec![];
         };
-        let Some((id, source)) = split_column(rest, source_start - id_start) else {
-            break;
+        let Some((id, rest)) = split_column(rest, version_start - id_start) else {
+            return vec![];
+        };
+        let Some((_, source)) = split_column(rest, source_start - version_start) else {
+            return vec![];
         };
         let source = source.trim_end();
         if name.is_empty()
@@ -242,11 +270,10 @@ mod tests {
 
     #[test]
     fn reads_display_columns_with_localized_headers_and_multiword_sources() {
-        let text = "  -\rSeveral results\r\nNom        Id       Origine\r\n\
+        let text = "  -\rSeveral results\r\nNom        Id       Version Origine\r\n\
                     -----------------------------\r\n\
-                    Text Tools A.Tools  my feed\r\n\
-                    工具 Foo   Team.Foo winget\r\n\
-                    Specify a package with --id <ID> --exact --source <SOURCE>.\r\n";
+                    Text Tools A.Tools  1       my feed\r\n\
+                    工具 Foo   Team.Foo 2       winget\r\n";
         assert_eq!(
             candidates(text),
             [
@@ -266,13 +293,14 @@ mod tests {
 
     #[test]
     fn never_offers_an_incomplete_package_identity() {
-        let table = "Name Id      Source\n-------------------\n\
-                     App  A.First winget\nApp  B.Other store\n";
+        let table = "Name Id      Version Source\n--------------------------\n\
+                     App  A.First 1       winget\nApp  B.Other 1       store\n";
         assert_eq!(candidates(table).len(), 2);
         for bad in [
-            "App  C.Long… winget",
-            "App  C.Other stor…",
-            "App  --force winget",
+            "App  C.Other",
+            "App  C.Long… 1       winget",
+            "App  C.Other 1       stor…",
+            "App  --force 1       winget",
         ] {
             assert!(candidates(&format!("{table}{bad}")).is_empty());
         }

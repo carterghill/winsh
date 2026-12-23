@@ -4,6 +4,8 @@ use std::{
     env, fs,
     io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
+    sync::OnceLock,
+    task::Poll,
 };
 
 use rustyline::{
@@ -21,7 +23,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use winsh::{CompletionContext, Shell, ShellIo};
+use winsh::{CompletionContext, Prompt, Shell, ShellIo};
 
 use crate::console;
 mod selection;
@@ -30,7 +32,8 @@ use selection::InputSelection;
 struct ShellCompleter {
     session: CompletionContext,
     pending: String,
-    styled_prompt: String,
+    prompt: Prompt,
+    updated: OnceLock<Prompt>,
     autosuggestions: bool,
     selection: InputSelection,
 }
@@ -121,10 +124,20 @@ impl Highlighter for ShellCompleter {
         prompt: &'p str,
         default: bool,
     ) -> Cow<'b, str> {
-        Cow::Borrowed(if default { &self.styled_prompt } else { prompt })
+        Cow::Borrowed(if default {
+            &self.updated.get().unwrap_or(&self.prompt).display
+        } else {
+            prompt
+        })
     }
 }
-impl Helper for ShellCompleter {}
+impl Helper for ShellCompleter {
+    fn poll_prompt(&self) -> Poll<Option<&str>> {
+        self.prompt
+            .poll_update()
+            .map(|update| update.map(|prompt| self.updated.get_or_init(|| prompt).visible.as_str()))
+    }
+}
 
 type LineEditor = Editor<ShellCompleter, DefaultHistory>;
 
@@ -163,8 +176,9 @@ impl Input {
         if let Self::Redirected(file) = self {
             return console::read_line_unbuffered(file, line);
         }
-        let prompt = shell.render_prompt(!pending.is_empty(), streams)?;
         if let Self::Edited(editor) = self {
+            let prompt = shell.render_editable_prompt(!pending.is_empty(), streams)?;
+            let visible = prompt.visible.clone();
             if let Some(dir) = shell.config_dir()
                 && let Ok(enabled) = read_autosuggestions(&dir.join("settings.json"))
             {
@@ -178,14 +192,15 @@ impl Input {
             editor.lines.set_helper(Some(ShellCompleter {
                 session: shell.completion_context(),
                 pending: pending.to_owned(),
-                styled_prompt: prompt.display,
+                prompt,
+                updated: OnceLock::new(),
                 autosuggestions: editor.autosuggestions,
                 selection: selection.clone(),
             }));
             let result = {
                 #[cfg(windows)]
                 let _prompt = console::advertise_prompt();
-                editor.lines.readline(&prompt.visible)
+                editor.lines.readline(&visible)
             };
             selection.clear();
             return match result {
@@ -203,6 +218,7 @@ impl Input {
                 Err(error) => Err(io::Error::other(error)),
             };
         }
+        let prompt = shell.render_prompt(!pending.is_empty(), streams)?;
         write!(io::stderr(), "{}", prompt.display)?;
         io::stderr().flush()?;
         let read = console::read_line(line);

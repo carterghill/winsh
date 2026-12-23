@@ -99,14 +99,20 @@ containing spaces.
 ~~~sh
 pkg install lazygit
 pkg install blender
+pkg install agy
+pkg install Google.AntigravityCLI
 pkg install Git.Git
 ~~~
 
-When input and output are connected to the console, winsh checks for multiple
-matches with `winget show`. If several packages match, use ↑ and ↓ to highlight
-a row. Press Enter to install that exact package ID from the displayed source.
-Esc or Ctrl+C cancels the selection with status 130. A single match proceeds
-without a selection prompt.
+At the console, `pkg install` uses `winget search` to find packages by name,
+ID, command, or tag. A unique exact ID or a sole result with an exact name
+installs directly. Otherwise, use ↑ and ↓ to highlight a result and Enter to
+install its exact ID from the displayed source. Esc or Ctrl+C cancels with
+status 130.
+
+For example, search for `agy` or `antigravity` and choose
+`Google.AntigravityCLI` for the command-line tool. `Google.Antigravity`
+is the desktop app.
 
 With redirected input or output, winsh passes the query straight to WinGet.
 If WinGet reports several matches in a script, use a more specific package ID.
@@ -176,11 +182,15 @@ untracked directory counts as one entry. Conflicted paths appear separately as
 `~N`. If the branch tracks an upstream, `↑N` and `↓N` show commits ahead and
 behind the locally known upstream.
 
-If Git takes longer than 100 ms, the prompt shows the branch with `…` in
-place of the counts. The green background in this case does not mean the tree
-is clean. Winsh waits at least 10 seconds before trying again in that repository
-and runs only one prompt scan at a time per session. Run `git status` for a
-full check at any time.
+If Git takes longer than 250 ms, the prompt shows the branch with `…` in
+place of the counts. You can start typing immediately. When Git finishes,
+the line editor updates the active prompt once, keeping the cursor at the
+same point in your command even if the input wraps onto another line.
+Submitting or cancelling the command discards any late result. Each tab
+runs one scan at a time and keeps only the newest waiting request.
+
+In a basic console without line editing, the prompt keeps the placeholder
+and waits at least 10 seconds before retrying in that repository.
 
 The [starter winshrc](../crates/winsh/winshrc) defines the colors and icons in
 `winsh_powerline` and includes the original full-path `$` prompt as a commented option.

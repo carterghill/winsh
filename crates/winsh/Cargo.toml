@@ -16,7 +16,7 @@ regex = "1"
 regex-automata = { version = "0.4", default-features = false, features = ["nfa-pikevm", "syntax"] }
 regex-syntax = "0.8"
 unicode-width = "0.2"
-rustyline = { version = "17", default-features = false, features = ["with-file-history", "custom-bindings"] }
+rustyline = { path = "../../vendor/rustyline", default-features = false, features = ["with-file-history", "custom-bindings"] }
 same-file = "1"
 tempfile = { version = "3.26", default-features = false }
 walkdir = "2.5"

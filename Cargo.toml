@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["vendor/rustyline"]
 members = ["crates/winsh", "crates/winsh-terminal"]
 default-members = ["crates/winsh"]
 resolver = "3"

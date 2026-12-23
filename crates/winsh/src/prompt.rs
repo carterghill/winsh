@@ -10,7 +10,8 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     str::Chars,
-    sync::LazyLock,
+    sync::{LazyLock, mpsc},
+    task::Poll,
 };
 
 pub(crate) const STARTER_PROFILE: &str = include_str!("../winshrc");
@@ -77,10 +78,73 @@ pub struct Prompt {
     pub display: String,
     /// Printable text used by the line editor to measure the cursor position.
     pub visible: String,
+    late: Option<git::LateStatus>,
+}
+
+impl Prompt {
+    /// Consume a late result once, without re-executing prompt commands.
+    pub fn poll_update(&self) -> Poll<Option<Prompt>> {
+        let Some((branch, status)) = &self.late else {
+            return Poll::Ready(None);
+        };
+        let info = match status.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return Poll::Pending,
+            Ok(Some(info)) => info,
+            Ok(None) | Err(_) => return Poll::Ready(None),
+        };
+        let pending = format!("{branch} \u{2026}");
+        let name = if info.branch.is_empty() || info.branch.chars().any(char::is_control) {
+            branch
+        } else {
+            &info.branch
+        };
+        let replacement = format!("{name}{}{}", info.changes, info.tracking);
+        let mut updated = Prompt::default();
+        for (original, output) in [
+            (&self.display, &mut updated.display),
+            (&self.visible, &mut updated.visible),
+        ] {
+            let Some((before, after)) = original.rsplit_once(&pending) else {
+                return Poll::Ready(None);
+            };
+            output.push_str(before);
+            output.push_str(&replacement);
+            output.push_str(after);
+        }
+        // Only recolor the starter theme's Git segment and its closing chevron.
+        if !info.changes.is_empty() {
+            let clean = color_style('K', "#7ba876").unwrap();
+            let dirty = color_style('K', "#d8af70").unwrap();
+            if let Some((before, segment)) = updated.display.rsplit_once(&clean)
+                && segment.contains(&replacement)
+            {
+                let segment = segment.replacen(
+                    &color_style('F', "#7ba876").unwrap(),
+                    &color_style('F', "#d8af70").unwrap(),
+                    1,
+                );
+                updated.display = format!("{before}{dirty}{segment}");
+            }
+        }
+        Poll::Ready(Some(updated))
+    }
 }
 
 impl Shell {
     pub fn render_prompt(&self, continuation: bool, io: &mut ShellIo) -> io::Result<Prompt> {
+        self.render(continuation, io, false)
+    }
+
+    pub fn render_editable_prompt(
+        &self,
+        continuation: bool,
+        io: &mut ShellIo,
+    ) -> io::Result<Prompt> {
+        self.render(continuation, io, true)
+    }
+
+    fn render(&self, continuation: bool, io: &mut ShellIo, editable: bool) -> io::Result<Prompt> {
+        let mut late = None;
         let name = if continuation { "PS2" } else { "PS1" };
         let mut template = self.var(name).unwrap_or_default().to_string_lossy();
         if self.options.prompt_subst && template.contains(['$', '\\', '`']) {
@@ -89,7 +153,13 @@ impl Shell {
             let result = syntax::parse_document_body(&template)
                 .map_err(|e| e.to_string())
                 .and_then(|word| {
-                    expand::scalar(&word, &mut self.subshell(), io).map_err(|e| e.to_string())
+                    let mut sub = self.subshell();
+                    if editable {
+                        let (tx, rx) = mpsc::channel();
+                        sub.prompt_git.late = Some(tx);
+                        late = Some(rx);
+                    }
+                    expand::scalar(&word, &mut sub, io).map_err(|e| e.to_string())
                 });
             match result {
                 Ok(value) => template = value.to_string_lossy().into_owned().into(),
@@ -113,6 +183,15 @@ impl Shell {
                     .unwrap()
             });
             renderer.prompt.visible = ANSI.replace_all(&renderer.prompt.visible, "").into_owned();
+        }
+        if let Some((branch, rx)) = late.and_then(|rx| rx.try_recv().ok())
+            && !branch.is_empty()
+            && renderer
+                .prompt
+                .visible
+                .contains(&format!("{branch} \u{2026}"))
+        {
+            renderer.prompt.late = Some((branch, rx));
         }
         Ok(renderer.prompt)
     }
@@ -379,5 +458,43 @@ fn system_host() -> &'static str {
     #[cfg(windows)]
     {
         "localhost"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_status_updates_the_styled_and_visible_prompt_once() {
+        for changes in ["", " !1"] {
+            let (tx, rx) = mpsc::channel();
+            let prompt = Prompt {
+                display: "\x1b[48;2;123;168;118mmain … \x1b[49m\x1b[38;2;123;168;118m> ".into(),
+                visible: "main … > ".into(),
+                late: Some(("main".into(), rx)),
+            };
+            assert!(prompt.poll_update().is_pending());
+            tx.send(Some(git::Info {
+                changes: changes.into(),
+                ..git::Info::default()
+            }))
+            .unwrap();
+            drop(tx);
+            let Poll::Ready(Some(updated)) = prompt.poll_update() else {
+                panic!("missing late status");
+            };
+            let rgb = if changes.is_empty() {
+                "123;168;118"
+            } else {
+                "216;175;112"
+            };
+            assert_eq!(updated.visible, format!("main{changes} > "));
+            assert_eq!(
+                updated.display,
+                format!("\x1b[48;2;{rgb}mmain{changes} \x1b[49m\x1b[38;2;{rgb}m> ")
+            );
+            assert!(matches!(prompt.poll_update(), Poll::Ready(None)));
+        }
     }
 }

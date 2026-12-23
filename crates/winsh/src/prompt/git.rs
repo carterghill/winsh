@@ -10,22 +10,32 @@ use std::{
     time::{Duration, Instant},
 };
 
-const STATUS_BUDGET: Duration = Duration::from_millis(100);
+const STATUS_BUDGET: Duration = Duration::from_millis(250);
 const RETRY_AFTER: Duration = Duration::from_secs(10);
 
-// Prompt substitutions run in temporary subshells. Share one outstanding
-// scan and its retry timer across those copies, independently for each tab.
+// One worker per tab, with room for just the newest waiting prompt. Each
+// render has its own result channel, even when it uses the same repository.
+struct Scan {
+    run: Box<dyn FnOnce() -> Option<Info> + Send>,
+    result: mpsc::Sender<Option<Info>>,
+}
+pub(super) type LateStatus = (String, mpsc::Receiver<Option<Info>>);
+
 #[derive(Clone, Default)]
-pub(crate) struct StatusProbe(Arc<Mutex<ProbeState>>);
+pub(crate) struct StatusProbe {
+    state: Arc<Mutex<ProbeState>>,
+    pub(super) late: Option<mpsc::Sender<LateStatus>>,
+}
 
 #[derive(Default)]
 struct ProbeState {
-    pending: Option<mpsc::Receiver<Option<Info>>>,
+    running: bool,
+    next: Option<Scan>,
     slow: Option<(PathBuf, Instant)>,
 }
 
 #[derive(Debug)]
-struct Slow;
+struct Slow(Option<mpsc::Receiver<Option<Info>>>);
 
 impl StatusProbe {
     fn run(
@@ -34,32 +44,51 @@ impl StatusProbe {
         budget: Duration,
         scan: impl FnOnce() -> Option<Info> + Send + 'static,
     ) -> Result<Option<Info>, Slow> {
-        let mut state = self.0.try_lock().map_err(|_| Slow)?;
-        if let Some(pending) = &state.pending {
-            if matches!(pending.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                return Err(Slow);
-            }
-            // A late result may predate a commit, checkout or directory change.
-            state.pending = None;
-        }
-        if let Some((repo, when)) = &state.slow
-            && repo == dir
-            && when.elapsed() < RETRY_AFTER
+        let mut state = self.state.lock().unwrap();
+        // Readers without a redraw path retain the original retry delay.
+        if self.late.is_none()
+            && (state.running
+                || state
+                    .slow
+                    .as_ref()
+                    .is_some_and(|(repo, when)| repo == dir && when.elapsed() < RETRY_AFTER))
         {
-            return Err(Slow);
+            return Err(Slow(None));
         }
         let (tx, rx) = mpsc::channel();
-        thread::Builder::new()
-            .spawn(move || {
-                let _ = tx.send(scan());
-            })
-            .map_err(|_| Slow)?;
+        let job = Scan {
+            run: Box::new(scan),
+            result: tx,
+        };
+        if state.running {
+            state.next = Some(job);
+        } else {
+            let shared = self.state.clone();
+            thread::Builder::new()
+                .spawn(move || {
+                    let mut current = job;
+                    loop {
+                        let info = (current.run)();
+                        let mut state = shared.lock().unwrap();
+                        // Publish and retire this job under the same lock.
+                        let _ = current.result.send(info);
+                        if let Some(next) = state.next.take() {
+                            current = next;
+                        } else {
+                            state.running = false;
+                            break;
+                        }
+                    }
+                })
+                .map_err(|_| Slow(None))?;
+            state.running = true;
+        }
+        drop(state);
         match rx.recv_timeout(budget) {
             Ok(info) => Ok(info),
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                state.pending = Some(rx);
-                state.slow = Some((dir.to_owned(), Instant::now()));
-                Err(Slow)
+                self.state.lock().unwrap().slow = Some((dir.to_owned(), Instant::now()));
+                Err(Slow(Some(rx)))
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => Ok(None),
         }
@@ -77,21 +106,28 @@ pub(super) fn info(shell: &Shell) -> Info {
     let Some(dir) = git_dir(shell) else {
         return Info::default();
     };
-    let snapshot = shell.clone();
+    let mut snapshot = shell.clone();
+    // A queued job must not keep its own queue or prompt alive.
+    snapshot.prompt_git = StatusProbe::default();
     match shell
         .prompt_git
         .run(&dir, STATUS_BUDGET, move || status(&snapshot))
     {
         Ok(Some(info)) => info,
-        result => Info {
-            branch: read_head(&dir).unwrap_or_default(),
-            tracking: if result.is_err() {
-                " …".into()
-            } else {
-                String::new()
-            },
-            ..Info::default()
-        },
+        result => {
+            let branch = read_head(&dir).unwrap_or_default();
+            let mut info = Info {
+                branch,
+                ..Info::default()
+            };
+            if let Err(Slow(rx)) = result {
+                info.tracking = " \u{2026}".into();
+                if let (Some(late), Some(rx)) = (&shell.prompt_git.late, rx) {
+                    let _ = late.send((info.branch.clone(), rx));
+                }
+            }
+            info
+        }
     }
 }
 
@@ -264,13 +300,52 @@ mod tests {
             thread::yield_now();
         }
         assert!(probe.run(repo, STATUS_BUDGET, || None).is_err());
-        probe.0.lock().unwrap().slow.as_mut().unwrap().1 -= RETRY_AFTER;
+        probe.state.lock().unwrap().slow.as_mut().unwrap().1 -= RETRY_AFTER;
         assert!(
             probe
                 .run(repo, Duration::from_secs(1), || None)
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn edited_prompts_keep_only_the_newest_waiting_scan() {
+        let probe = StatusProbe {
+            late: Some(mpsc::channel().0),
+            ..StatusProbe::default()
+        };
+        let dir = Path::new("repo");
+        let (release, wait) = mpsc::channel();
+        let Err(Slow(Some(first))) = probe.run(dir, Duration::ZERO, move || {
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            Some(Info {
+                changes: " !1".into(),
+                ..Info::default()
+            })
+        }) else {
+            panic!("expected a pending scan")
+        };
+        let Err(Slow(Some(skipped))) = probe.run(dir, Duration::ZERO, || panic!("superseded"))
+        else {
+            panic!("expected a queued scan")
+        };
+        let Err(Slow(Some(last))) = probe.run(dir, Duration::ZERO, || {
+            Some(Info {
+                changes: " +2".into(),
+                ..Info::default()
+            })
+        }) else {
+            panic!("expected a replacement scan")
+        };
+        assert!(matches!(
+            skipped.try_recv(),
+            Err(mpsc::TryRecvError::Disconnected)
+        ));
+        release.send(()).unwrap();
+        let timeout = Duration::from_secs(5);
+        assert_eq!(first.recv_timeout(timeout).unwrap().unwrap().changes, " !1");
+        assert_eq!(last.recv_timeout(timeout).unwrap().unwrap().changes, " +2");
     }
 
     #[test]

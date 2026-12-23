@@ -17,20 +17,27 @@ fn main() {
                 Err(_) => process::exit(28),
             }
         }
-        "show" => {
+        "search" => {
             let options: Vec<_> = args.collect();
             assert_eq!(options[0], "--query");
-            assert_eq!(options[2..], ["--versions", "--disable-interactivity"]);
+            assert_eq!(options[2..], ["--disable-interactivity"]);
             if options[1] == "blender" {
-                println!("Multiple packages found matching input criteria. Please refine the input.");
-                println!("Name    Id                                Source");
-                println!("-------------------------------------------------");
-                println!("blender BlenderFoundation.Blender         winget");
-                println!("blender BlenderFoundation.Blender.LTS.4.2 winget");
-                println!("blender BlenderFoundation.Blender.LTS.4.5 winget");
-                println!("Blender 9PP3C07GTVRH                      msstore");
-                println!("Specify a package with --id <ID> --exact --source <SOURCE>.");
-                process::exit(0x8A15_0016u32 as i32);
+                println!("Name    Id                                Version Source");
+                println!("--------------------------------------------------------");
+                println!("blender BlenderFoundation.Blender         5.0     winget");
+                println!("blender BlenderFoundation.Blender.LTS.4.2 4.2     winget");
+                println!("blender BlenderFoundation.Blender.LTS.4.5 4.5     winget");
+                println!("Blender 9PP3C07GTVRH                      Unknown msstore");
+            } else if options[1] == "one & two" {
+                process::exit(1);
+            } else {
+                println!("Name              Id                    Version Match             Source");
+                println!("------------------------------------------------------------------------");
+                if options[1] != "agy" {
+                    println!("Antigravity       Google.Antigravity    2.43.0                    winget");
+                    println!("Tracker           Other.Tracker         1.0     Tag: antigravity  winget");
+                }
+                println!("Antigravity CLI   Google.AntigravityCLI 1.6.2   Command: agy      winget");
             }
         }
         "install" => {

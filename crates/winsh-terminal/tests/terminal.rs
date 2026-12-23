@@ -19,6 +19,68 @@ fn terminal_interprets_cursor_movement_erase_and_attributes() {
 }
 
 #[test]
+fn streamed_reply_and_multiline_prompt_redraw_at_the_previous_tab_stop() {
+    // Reduced from Bubble Tea's incremental redraws. The visible cursor
+    // starts in the composer at column 32. Both edits start at column 24.
+    let mut terminal = Terminal::new(9, 72);
+    terminal.process(
+        b"\x1b[4;1H  the text of the reply\x1b[6;1H> write a multiline prompt\r\n  with another line here\x1b[7;33H",
+    );
+    terminal.process(b"\x1b[?25l\x1b[3A\x1b[Zitem\r\n\n\n\n\n\t01\x1b[2A\x1b[22C\x1b[?25h");
+    assert_eq!(terminal.screen().cursor_position(), (6, 32));
+    terminal.process(b"\x1b[?25l\x1b[Z, ok\r\n\n\t02\x1b[2A\x1b[22C\x1b[?25h");
+    let screen = terminal.screen();
+    assert_eq!(screen.cursor_position(), (6, 32));
+    assert_eq!(
+        screen.contents_between(3, 0, 3, 72),
+        "  the text of the reply item"
+    );
+    assert_eq!(
+        screen.contents_between(5, 0, 5, 72),
+        "> write a multiline prompt"
+    );
+    assert_eq!(
+        screen.contents_between(6, 0, 6, 72),
+        "  with another line here, ok"
+    );
+    // Shortening the line must erase the old suffix at the same location.
+    terminal.process(b"\x1b[Z\x1b[K");
+    assert_eq!(
+        terminal.screen().contents_between(6, 0, 6, 72),
+        "  with another line here"
+    );
+}
+
+#[test]
+fn replacing_a_full_width_suffix_does_not_scroll_the_reply() {
+    let mut t = Terminal::new(3, 24);
+    t.process(b"line one\r\nline two\r\nanswer: previous");
+    // Moving from column 16 back to 8 leaves exactly 16 cells on the last line.
+    t.process(b"\x1b[Zreplacement text");
+    assert_eq!(
+        t.screen().contents(),
+        "line one\nline two\nanswer: replacement text"
+    );
+}
+
+#[test]
+fn tab_moves_are_streamed_clamped_and_do_not_erase_cells() {
+    let mut t = Terminal::new(2, 36);
+    for byte in b"abc\x1b[3Ione\x1b[3Ztwo\x1b[0Z" {
+        assert!(t.process(&[*byte]).is_empty());
+    }
+    assert_eq!(t.screen().cursor_position(), (0, 8));
+    assert_eq!(t.screen().contents(), "abc     two             one");
+    assert_eq!(
+        t.process(b"\x1b[65535I\x1b[6n\x1b[65535Z\x1b[6n"),
+        b"\x1b[1;36R\x1b[1;1R"
+    );
+    t.process(b"\x1b[I\x1b[ZI Z\x1b]2;IZ\x07");
+    assert_eq!(t.screen().contents(), "I Z     two             one");
+    assert_eq!(t.take_title().as_deref(), Some("IZ"));
+}
+
+#[test]
 fn split_utf8_and_escape_sequences_preserve_unicode_cells() {
     let mut terminal = Terminal::new(5, 20);
     for byte in "\x1b[2;3H日本語 e\u{301} 🦀".as_bytes() {

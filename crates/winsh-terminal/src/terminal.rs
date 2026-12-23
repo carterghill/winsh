@@ -147,10 +147,19 @@ impl Terminal {
     /// Replies go back into ConPTY's input channel, never onto the display.
     pub fn process(&mut self, bytes: &[u8]) -> Vec<u8> {
         let alternate = self.screen().alternate_screen();
-        #[cfg(windows)]
-        self.graphics.process(&mut self.parser, bytes);
-        #[cfg(not(windows))]
-        self.parser.process(bytes);
+        // vt100 recognizes CSI boundaries but lacks forward/back tab commands
+        // and has no public cursor setter. Pause at their possible final bytes
+        // so a move requested by the callback precedes the next printed cell.
+        for part in bytes.split_inclusive(|b| matches!(b, b'I' | b'Z')) {
+            #[cfg(windows)]
+            self.graphics.process(&mut self.parser, part);
+            #[cfg(not(windows))]
+            self.parser.process(part);
+            if let Some(column) = self.parser.callbacks_mut().tab_column.take() {
+                self.parser
+                    .process(format!("\x1b[{}G", column + 1).as_bytes());
+            }
+        }
         if alternate != self.screen().alternate_screen()
             || self.selection.as_ref().is_some_and(|s| {
                 Selection::contents(self.parser.screen_mut(), s.start, s.end).as_ref()
@@ -295,6 +304,7 @@ impl Terminal {
 #[derive(Default)]
 struct Responses {
     bytes: Vec<u8>,
+    tab_column: Option<u16>,
     title: Option<String>,
     directory: Option<PathBuf>,
     win32_input_mode: bool,
@@ -362,6 +372,20 @@ impl Callbacks for Responses {
             return;
         }
         let parameter = params.first().and_then(|p| p.first()).copied().unwrap_or(0);
+        if i1.is_none() && matches!(ch, 'I' | 'Z') && matches!(params, [] | [[_]]) {
+            // Use the same eight-column stops as vt100's horizontal tab.
+            // A pending wrap still places the cursor on the last visible cell.
+            let last = screen.size().1 - 1;
+            let col = screen.cursor_position().1.min(last);
+            let count = parameter.max(1);
+            self.tab_column = Some(if ch == 'Z' {
+                // On a stop, go to the preceding one, not the current one.
+                (col.saturating_sub(1) / 8).saturating_sub(count - 1) * 8
+            } else {
+                (col / 8).saturating_add(count).saturating_mul(8).min(last)
+            });
+            return;
+        }
         let response = match (i1, parameter, ch) {
             (None, 5, 'n') => "\x1b[0n".to_owned(),
             (None | Some(b'?'), 6, 'n') => {

@@ -83,6 +83,11 @@ Use forward slashes in paths, or single-quote Windows paths containing
 backslashes: `cd 'C:\Program Files'`. Native programs on PATH run by name;
 use `./program.exe` for a program in the current directory.
 
+On Windows, run `open` to show the current directory in File Explorer.
+Use `open ..` or `open 'C:\Program Files'` to view another folder without
+changing the shell's working directory. If you've enabled WinRust's Explorer
+replacement, `open` launches Rust Explorer directly.
+
 To run a `.sh` script at Windows sign-in, use the installed Winsh pair
 or build both executables with `cargo build --workspace`.
 
@@ -370,7 +375,7 @@ crates/winsh/
   src/arithmetic.rs  Integer arithmetic expressions
   src/conditional.rs Extended tests and regular expression captures
   src/glob.rs        Pathname pattern expansion
-  src/builtins.rs    cd, pwd, and exit
+  src/builtins.rs    cd, pwd, open, and exit
   src/language_builtins.rs Script state, tests, read, echo, and printf
   src/exec.rs        Native executable lookup and foreground execution
   src/pipeline.rs    Concurrent stages and isolated pipeline built-ins

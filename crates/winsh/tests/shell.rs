@@ -572,6 +572,8 @@ fn completion_uses_session_lookup_and_shell_word_boundaries() {
     assert_eq!(additions("mkd", ""), ["ir "]);
     assert_eq!(additions("pri", "tf x"), ["n"]);
     assert_eq!(additions("cd bi", ""), ["n/"]);
+    #[cfg(windows)]
+    assert_eq!(additions("open bi", ""), ["n/"]);
     assert_eq!(additions("cat bi", ""), ["n/", "nd.txt "]);
     assert_eq!(additions("echo a#b >bi", ""), ["n/", "nd.txt "]);
     for before in ["cat 2>&", "cat # bi", "cat $(echo caf", "echo >$(echo x)/"] {
@@ -758,6 +760,21 @@ fn directory_changes_preserve_session_state_without_changing_the_host() {
     assert_eq!(f.shell.cwd(), sub);
     assert_eq!(f.run("cd .."), Outcome::Continue(0));
     assert_eq!(f.shell.cwd(), f.root.0);
+}
+
+#[cfg(windows)]
+#[test]
+fn open_rejects_invalid_directories_and_extra_arguments() {
+    let mut f = Fixture::new();
+    assert_eq!(f.run("type -t open").status(), 0);
+    assert_eq!(f.out(), "builtin\n");
+    fs::write(f.root.0.join("file"), "").unwrap();
+    for source in ["open missing", "open file", "open missing/..", "open ''"] {
+        assert_eq!(f.run(source).status(), 1, "{source}");
+    }
+    assert_eq!(f.run("open . ..").status(), 2);
+    assert!(f.err().contains("open: file: not a directory"));
+    assert!(f.err().contains("open: too many arguments"));
 }
 
 #[test]

@@ -8,6 +8,8 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
         "clear",
         "cls",
         "history",
+        #[cfg(windows)]
+        "open",
         "pwd",
         "exit",
         "help",
@@ -40,6 +42,8 @@ pub(crate) fn dispatch(
     let outcome = match arguments[0].to_str() {
         Some("pwd") => pwd(shell, args, io)?,
         Some("cd") => cd(shell, args, io)?,
+        #[cfg(windows)]
+        Some("open") => open(shell, args, io, platform::explore)?,
         Some(name @ ("clear" | "cls")) => {
             if !args.is_empty() {
                 return fail(io, name, "expected no arguments", 2).map(Some);
@@ -100,7 +104,7 @@ fn fail(
     Ok(Outcome::Continue(status))
 }
 
-// Shared -L/-P/-- parsing for the two directory built-ins.
+// Shared -L/-P/-- parsing for cd and pwd.
 fn directory_options(args: &[OsString]) -> Result<(bool, &[OsString]), &OsString> {
     let mut physical = false;
     for (index, arg) in args.iter().enumerate() {
@@ -203,6 +207,29 @@ fn cd(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Outc
     Ok(Outcome::Continue(0))
 }
 
+#[cfg(windows)]
+fn open(
+    shell: &Shell,
+    args: &[OsString],
+    io: &mut ShellIo,
+    explore: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Outcome> {
+    let args = args.strip_prefix(&[OsString::from("--")]).unwrap_or(args);
+    let target = match args {
+        [] => Path::new("."),
+        [dir] if dir.is_empty() => return fail(io, "open", "empty directory name", 1),
+        [dir] => Path::new(dir),
+        _ => return fail(io, "open", "too many arguments", 2),
+    };
+    let result = platform::absolute(&shell.cwd, target)
+        .and_then(|path| platform::directory(&path, false))
+        .and_then(|path| explore(&path));
+    match result {
+        Ok(()) => Ok(Outcome::Continue(0)),
+        Err(error) => fail(io, "open", format_args!("{}: {error}", target.display()), 1),
+    }
+}
+
 fn exit(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Outcome> {
     let args = args.strip_prefix(&[OsString::from("--")]).unwrap_or(args);
     let status = if let Some((value, rest)) = args.split_first() {
@@ -222,4 +249,31 @@ fn exit(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Ou
     };
     // Explicit exit runs cleanup while function locals, arguments and redirects are in scope.
     Ok(Outcome::Exit(shell.finish(status, io)?))
+}
+
+#[cfg(windows)]
+#[test]
+fn open_passes_the_resolved_session_directory_to_explorer() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let work = root.path().join("work");
+    let other = root.path().join("other café");
+    fs::create_dir(&work)?;
+    fs::create_dir(&other)?;
+    let shell = Shell::with_environment(work.clone(), [])?;
+    let mut io = ShellIo::inherited();
+    for (args, expected) in [
+        (vec![], &work),
+        (vec![".".into()], &work),
+        (vec!["--".into(), "../other café".into()], &other),
+        (vec![other.clone().into_os_string()], &other),
+    ] {
+        let mut opened = None;
+        let outcome = open(&shell, &args, &mut io, |path| {
+            opened = Some(path.to_owned());
+            Ok(())
+        })?;
+        assert_eq!(outcome, Outcome::Continue(0));
+        assert_eq!(opened.as_ref(), Some(expected));
+    }
+    Ok(())
 }

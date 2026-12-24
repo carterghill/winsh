@@ -10,6 +10,8 @@ pub(crate) mod addresses;
 #[cfg(windows)]
 pub(crate) mod console;
 #[cfg(windows)]
+mod explorer;
+#[cfg(windows)]
 pub(crate) mod file_info;
 #[cfg(windows)]
 pub(crate) mod volumes;
@@ -228,6 +230,8 @@ pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
     command.spawn()
 }
 
+#[cfg(windows)]
+pub(crate) use explorer::explore;
 #[cfg(windows)]
 pub(crate) use windows::without_error_dialogs;
 

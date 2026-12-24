@@ -2,6 +2,15 @@ use super::{Page, page};
 
 pub(super) const PAGES: &[Page] = &[
     page(
+        &["open"],
+        "Open a directory in File Explorer",
+        "open [--] [DIR]\n\
+         Omit DIR to open the current working directory. Relative paths start\n\
+         there. The shell stays in the same directory. If WinRust's Explorer\n\
+         replacement is enabled, open launches Rust Explorer directly.",
+        "open\n    open ..\n    open 'C:\\Program Files'",
+    ),
+    page(
         &["startup"],
         "Manage opt-in .sh scripts at Windows sign-in",
         "startup [list] | startup add [FILE.sh] | startup disable --all\n\

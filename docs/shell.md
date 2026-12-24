@@ -465,7 +465,8 @@ At the start of a command or pipeline stage, Tab finds built-ins, bundled
 utilities, aliases, shell functions, and executables on the session's PATH. On Windows
 it offers `.exe`, `.com`, and `.sh` files. Use `./` to complete a program in
 the current directory. Arguments and file redirections complete paths relative
-to the shell's current directory. After `cd`, Tab offers directories.
+to the shell's current directory. After `cd` or Windows `open`, Tab offers only
+directories.
 
 Completion handles literal paths, including `~/`, quoted names, and spaces.
 It leaves variable and command substitutions for execution when you press Enter.
@@ -481,10 +482,17 @@ It leaves variable and command substitutions for execution when you press Enter.
 | `cd` | Go to HOME, falling back to USERPROFILE on Windows. |
 | `cd -` | Switch to OLDPWD and print the new directory. |
 | `cd -- -name` | Treat a leading dash as part of the directory name. |
+| `open [--] [directory]` | Show the given directory or the current one in Windows File Explorer. The shell stays in its current directory. |
 | `exit` | Leave with the last command's status. |
 | `exit number` | Leave with a signed integer reduced modulo 256. |
 
-Both directory built-ins accept `-L`, `-P`, and `--`; the last L/P option wins.
+Winsh launches Rust Explorer directly when WinRust's
+`HKCU\Software\rs-shell\ReplaceExplorer` DWORD is `1` and the Program Files
+folder contains `rust-explorer\rust-explorer.exe`. Winsh checks both each
+time you run `open`. If either check fails or the program can't start,
+`open` falls back to Windows File Explorer.
+
+`cd` and `pwd` accept `-L`, `-P`, and `--`. The last L/P option wins.
 Successful cd updates PWD and OLDPWD in the session environment. Failed cd
 preserves them. An empty quoted cd operand leaves the directory unchanged;
 extra pwd operands are ignored. Directory-link ordering follows the

@@ -6,9 +6,11 @@ import { createInterface } from 'node:readline';
 
 function validateVersion(next, current) {
     const parts = next.split('.').map(Number);
-    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(next) ||
-        !parts.every(Number.isSafeInteger)) {
+    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(next)) {
         throw new Error('Enter a version in X.Y.Z format.');
+    }
+    if (parts.some(part => part > 65535)) {
+        throw new Error('Windows file versions require each number to be between 0 and 65535.');
     }
     const previous = current.split('.').map(Number);
     const index = parts.findIndex((part, i) => part !== previous[i]);

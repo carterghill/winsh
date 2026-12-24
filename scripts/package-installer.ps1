@@ -1,6 +1,17 @@
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
+function Assert-WinshVersionInfo([string]$Path, [string]$Version) {
+    $info = (Get-Item -LiteralPath $Path).VersionInfo
+    # Inno Setup pads its version strings with spaces.
+    if (([string]$info.ProductName).Trim() -cne 'Winsh' -or
+        ([string]$info.ProductVersion).Trim() -cne $Version -or
+        ([string]$info.FileVersion).Trim() -cne $Version -or
+        [string]::IsNullOrWhiteSpace($info.FileDescription)) {
+        throw "Expected Winsh $Version metadata in $Path. Found $info"
+    }
+}
+
 $compiler = (Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if (-not $compiler) {
     $compiler = @(
@@ -33,6 +44,7 @@ foreach ($target in $targets) {
     try {
         $env:WINSH_SETUP_REFRESH = Join-Path $out.FullName 'refresh.exe'
         $env:WINSH_SETUP_REVISION = $revision
+        Assert-WinshVersionInfo $env:WINSH_SETUP_REFRESH $shell.version
         cargo build --locked --workspace --bins --release --target $target.Triple --target-dir target
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } finally {
@@ -41,9 +53,11 @@ foreach ($target in $targets) {
 
     New-Item -ItemType Directory -Force -Path dist | Out-Null
     foreach ($program in 'winsh', 'winsh-terminal') {
-        Copy-Item -LiteralPath "target\$($target.Triple)\release\$program.exe" `
-            -Destination "dist\$program-$($shell.version)-$($target.Name).exe" -Force
+        $asset = "dist\$program-$($shell.version)-$($target.Name).exe"
+        Copy-Item -LiteralPath "target\$($target.Triple)\release\$program.exe" -Destination $asset -Force
+        Assert-WinshVersionInfo $asset $shell.version
     }
     & $compiler @defines 'windows\installer.iss'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Assert-WinshVersionInfo "dist\winsh-$($shell.version)-$($target.Name)-setup.exe" $shell.version
 }

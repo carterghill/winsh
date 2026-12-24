@@ -2,6 +2,12 @@
 AppId=winsh.terminal
 AppName=winsh
 AppVersion={#AppVersion}
+VersionInfoDescription=Winsh Setup
+VersionInfoProductName=Winsh
+VersionInfoVersion={#AppVersion}.0
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductVersion={#AppVersion}.0
+VersionInfoProductTextVersion={#AppVersion}
 ArchitecturesAllowed={#InnoArch}
 DefaultDirName={localappdata}\Programs\winsh
 PrivilegesRequired=lowest

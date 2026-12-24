@@ -243,6 +243,9 @@ Build both Windows release executables with the [compile script](compile.cmd).
 
 The release executables are `target/release/winsh.exe` and
 `target/release/winsh-terminal.exe` on Windows. Keep them together.
+Both executables and the installers use the Cargo workspace version for
+the file and product versions shown in Windows Explorer. The release
+build checks these fields before publishing.
 
 To build Windows installers for AMD64 and ARM64, install Node.js with npm,
 Inno Setup 6.3 or later, and the Visual Studio C++ build tools for both x64

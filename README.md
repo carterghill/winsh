@@ -282,17 +282,25 @@ an empty commit for a same-version retry. The script switches to `release`
 including any unpushed commits. It then switches back to your starting branch.
 It requires push access to both branches and never force-pushes.
 
-The [Release workflow](.github/workflows/release.yml) builds both installers
-and the matching standalone shell and terminal executables for in-place updates
-on Windows and publishes them on GitHub under `vX.Y.Z`, using the commit body
-as the release description. Check GitHub Actions for the result.
+The [Release workflow](.github/workflows/release.yml) runs the same
+[Windows checks](.github/workflows/shell-compatibility.yml) as pull requests
+on the release commit. If any check fails, GitHub Actions skips packaging
+and publishing. Once the checks pass, it builds both installers and the
+matching standalone executables for in-place updates and publishes them
+under `vX.Y.Z`, using the commit body as the release description.
 
-Before committing changes:
+To run the same checks locally on Windows, install Git for Windows, Node.js
+and native Vim. Make sure `node.exe` and `vim.exe` are on PATH. Adjust the
+Git Bash path below if needed.
 
 ~~~powershell
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked --workspace
 cargo test --locked --workspace --all-targets
+$env:WINSH_TEST_BASH = 'C:\Program Files\Git\bin\bash.exe'
+cargo test --locked -p winsh match -- --ignored
+cargo test --locked -p winsh-terminal --test conpty winsh_ -- --ignored --test-threads=1
 ~~~
 
 The shell uses `regex` for grep patterns, `regex-syntax` and `regex-automata`

@@ -5,10 +5,16 @@ on:
     branches: [release]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  checks:
+    uses: ./.github/workflows/shell-compatibility.yml
+
   publish:
+    needs: checks
+    permissions:
+      contents: write
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v6

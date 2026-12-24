@@ -1,18 +1,43 @@
-name: Shell compatibility
+name: Windows checks
 
-on: [push, pull_request]
+on:
+  push:
+    # Release calls these checks directly before packaging the same commit.
+    branches-ignore: [release]
+    tags: ['**']
+  pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2025
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      - name: Run shell tests
-        run: cargo test --locked -p winsh --all-targets
+        with:
+          persist-credentials: false
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Build the shell and terminal for integration tests
+        run: cargo build --locked --workspace
+      - name: Run workspace tests
+        run: cargo test --locked --workspace --all-targets
       - name: Compare winsh with Git Bash
         env:
           WINSH_TEST_BASH: 'C:\Program Files\Git\bin\bash.exe'
         run: cargo test --locked -p winsh match -- --ignored
+      - name: Install native Vim for interactive tests
+        run: |
+          choco install vim -y --no-progress --params '/InstallDir:C:\winsh-ci /NoDefaultVimrc /NoContextmenu /NoDesktopShortcuts'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Both the shell and Node need vim.exe, not the vim.bat launcher.
+          $vim = Get-ChildItem 'C:\winsh-ci\vim\vim*\vim.exe' -File | Select-Object -First 1
+          if (!$vim) { throw 'Native vim.exe was not installed.' }
+          $vim.DirectoryName >> $env:GITHUB_PATH
+      - name: Run live shell and terminal tests
+        run: cargo test --locked -p winsh-terminal --test conpty winsh_ -- --ignored --test-threads=1

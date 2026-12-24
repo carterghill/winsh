@@ -54,6 +54,7 @@ pub(crate) struct ShellOptions {
 /// Explicit session state; the engine never changes the host cwd or environment.
 #[derive(Clone)]
 pub struct Shell {
+    pub(crate) history: crate::history::History,
     #[cfg(windows)]
     pub(crate) resume_update: bool,
     pub(crate) shell_pid: u32,
@@ -104,6 +105,7 @@ impl Shell {
         }
         platform::require_directory(&cwd)?;
         let mut shell = Self {
+            history: Default::default(),
             #[cfg(windows)]
             resume_update: false,
             shell_pid: std::process::id(),
@@ -198,6 +200,9 @@ impl Shell {
         #[cfg(windows)]
         platform::windows_path::refresh(self, None);
         self.options.interactive_parameters = true;
+        if self.var("HISTCONTROL").is_none() {
+            self.set_var("HISTCONTROL", "ignoreboth".into());
+        }
         self.set_var("PS2", "> ".into());
         self.run("alias ls='ls --color --icons --directories-first'", io)?;
         if let Some(path) = self.config_dir().map(|dir| dir.join("winshrc")) {
@@ -246,6 +251,7 @@ impl Shell {
 
     pub(crate) fn subshell(&self) -> Self {
         let mut child = self.clone();
+        child.history.path = None;
         child.flow = None;
         child.command_string = false;
         child.traps = self.traps.subshell();

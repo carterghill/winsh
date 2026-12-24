@@ -49,16 +49,29 @@ pub(super) const PAGES: &[Page] = &[
         "PROMPT='%F{cyan}%~%f $ '",
     ),
     page(
+        &["clear", "cls"],
+        "Clear the visible terminal screen",
+        "clear | cls\n\
+         Erase the screen and move the cursor to the top left. This keeps\n\
+         command history and terminal scrollback.",
+        "clear",
+    ),
+    page(
         &["history"],
-        "Recall commands and accept autosuggestions",
-        "Press Up to recall a command, edit it and press Enter to run it again.\n\
+        "List, recall or clear interactive commands",
+        "history [COUNT] | history -c\n\
+         List numbered entries or just the most recent COUNT. Use -c to clear\n\
+         this session and the saved file. Other open tabs keep their own lists.\n\
+         By default, prefix a command with a space to skip its entire entry.\n\
+         HISTCONTROL=ignoreboth combines ignorespace and ignoredups.\n\
+         Press Up to recall a command, edit it and press Enter to run it again.\n\
          Or type the first few letters of a previous command. At the end of the\n\
          line, press Right to accept the gray suggestion, then Enter to run it.\n\
          New sessions load up to 1,000 commands from your history file.\n\
          On Windows the default file is %LOCALAPPDATA%\\winsh\\history.\n\
          Set WINSH_HISTORY_FILE before starting winsh to choose a history file.\n\
          An empty value keeps history in memory.",
-        "# Start a session with in-memory history\n    WINSH_HISTORY_FILE='' winsh",
+        "history 10\n    history | grep git\n    history -c\n    WINSH_HISTORY_FILE='' winsh",
     ),
     page(
         &["pipelines"],

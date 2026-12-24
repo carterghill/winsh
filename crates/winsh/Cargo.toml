@@ -11,6 +11,7 @@ description = "A native Windows shell with Bash-compatible syntax."
 embed-resource.workspace = true
 
 [dependencies]
+fd-lock = "4"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 regex = "1"
 regex-automata = { version = "0.4", default-features = false, features = ["nfa-pikevm", "syntax"] }

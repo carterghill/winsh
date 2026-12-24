@@ -183,6 +183,7 @@ fn run() -> io::Result<i32> {
             Ok(shell.run(&source, &mut streams)?.status())
         }
         Mode::Input => {
+            let input = interactive::Input::new(interactive, &mut shell)?;
             if interactive {
                 shell.enable_interactive_jobs();
                 #[cfg(winsh_setup)]
@@ -200,7 +201,6 @@ fn run() -> io::Result<i32> {
             if interactive && let Ok(label) = env::var("WINSH_DEV_BUILD") {
                 writeln!(io::stderr(), "winsh dev build {label}")?;
             }
-            let input = interactive::Input::new(interactive)?;
             if let Some(mut pipe) = reply {
                 pipe.write_all(b"OK")?;
             }
@@ -277,7 +277,7 @@ fn input_loop(
             continue;
         }
         // Save before execution so a terminal restart during a command keeps it.
-        input.remember(&pending);
+        input.remember(shell, &pending);
         match parsed {
             Ok(script) => {
                 let outcome = shell.execute_script(&script, streams)?;

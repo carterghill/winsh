@@ -148,7 +148,7 @@ pub enum Input {
 }
 
 impl Input {
-    pub fn new(interactive: bool) -> io::Result<Self> {
+    pub fn new(interactive: bool, shell: &mut Shell) -> io::Result<Self> {
         if !interactive {
             return console::redirected_stdin().map(Self::Redirected);
         }
@@ -163,7 +163,7 @@ impl Input {
         if !io::stdout().is_terminal() || !io::stderr().is_terminal() || basic_terminal {
             return Ok(Self::Console);
         }
-        Ok(Self::Edited(Box::new(CommandEditor::new()?)))
+        Ok(Self::Edited(Box::new(CommandEditor::new(shell)?)))
     }
 
     pub fn read_line(
@@ -177,6 +177,11 @@ impl Input {
             return console::read_line_unbuffered(file, line);
         }
         if let Self::Edited(editor) = self {
+            // A history -c in the preceding command or prompt hook must also
+            // remove recall, search and suggestions before the next keystroke.
+            if shell.history_is_empty() {
+                editor.lines.clear_history().map_err(io::Error::other)?;
+            }
             let prompt = shell.render_editable_prompt(!pending.is_empty(), streams)?;
             let visible = prompt.visible.clone();
             if let Some(dir) = shell.config_dir()
@@ -230,8 +235,11 @@ impl Input {
         read
     }
 
-    pub fn remember(&mut self, source: &str) {
-        if let Self::Edited(editor) = self {
+    pub fn remember(&mut self, shell: &mut Shell, source: &str) {
+        if !matches!(self, Self::Redirected(_))
+            && shell.remember_command(source)
+            && let Self::Edited(editor) = self
+        {
             editor.remember(source);
         }
     }
@@ -266,10 +274,15 @@ impl rustyline::ConditionalEventHandler for ConsoleEof {
 }
 
 impl CommandEditor {
-    fn new() -> io::Result<Self> {
+    fn new(shell: &mut Shell) -> io::Result<Self> {
         let config = Config::builder()
             .completion_type(CompletionType::List)
-            .max_history_size(1000)
+            .auto_add_history(false)
+            // HISTCONTROL is evaluated per command. Keep previously accepted
+            // entries intact when loading and merging another tab's history.
+            .history_ignore_dups(false)
+            .map_err(io::Error::other)?
+            .max_history_size(Shell::HISTORY_LIMIT)
             .map_err(io::Error::other)?
             .build();
         let mut lines = LineEditor::with_config(config).map_err(io::Error::other)?;
@@ -289,6 +302,7 @@ impl CommandEditor {
                 false
             }
         });
+        shell.initialize_history(path.clone(), lines.history().into_iter().cloned().collect());
         Ok(Self {
             lines,
             path,
@@ -299,9 +313,6 @@ impl CommandEditor {
     }
 
     fn remember(&mut self, source: &str) {
-        if source.trim().is_empty() {
-            return;
-        }
         if let Ok(true) = self.lines.add_history_entry(source)
             && let Some(path) = &self.path
             && let Err(error) = self.lines.append_history(path)

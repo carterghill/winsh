@@ -1022,6 +1022,65 @@ fn winsh_suggests_multiline_history_at_both_prompts() {
 
 #[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_history_privacy_recall_and_clear_across_tabs() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = tmp.path().join("history");
+    let h = Harness::shell(&path);
+    h.enter("echo public-entry");
+    h.wait_for("\npublic-entry");
+    h.enter(" echo skipped-entry");
+    h.wait_for("\nskipped-entry");
+    h.enter(" echo 'private-first");
+    h.wait_for("\n>");
+    h.enter("private-last'");
+    h.wait_for("\nprivate-first\nprivate-last");
+    h.enter("\x1b[A-again");
+    h.wait_for("\npublic-entry-again");
+    h.enter(" history | grep public");
+    h.wait_for("2  echo public-entry-again");
+    wait_for_prompt(&h);
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("skipped") && !saved.contains("private"));
+    assert!(!saved.contains("history |"));
+
+    let other = Harness::shell(&path);
+    h.enter("history -c && echo cleared");
+    h.wait_for("\ncleared");
+    wait_for_prompt(&h);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+    // With an empty editor, Up leaves the current draft untouched.
+    h.enter(" echo after-clear\x1b[A");
+    h.wait_for("\nafter-clear");
+    other.enter("echo new-entry");
+    other.wait_for("\nnew-entry");
+    let fresh = Harness::shell(&path);
+    fresh.enter(" history");
+    fresh.wait_for("1  echo new-entry");
+    wait_for_prompt(&fresh);
+    assert!(!fresh.contents().contains("public-entry"));
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("public-entry") && !saved.contains("cleared"));
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_clear_and_cls_erase_the_visible_screen() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let h = Harness::shell(&tmp.path().join("history"));
+    for name in ["clear", "cls"] {
+        h.enter("echo marker-before");
+        h.wait_for("\nmarker-before");
+        h.enter(&format!("{name}; echo marker-after"));
+        h.wait_for_screen("cleared screen", |screen| {
+            let contents = screen.contents();
+            contents.starts_with("marker-after") && !contents.contains("marker-before")
+        });
+        wait_for_prompt(&h);
+    }
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_history_survives_restarts() {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

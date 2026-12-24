@@ -5,6 +5,9 @@ use crate::{Outcome, Shell, ShellIo, platform};
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     [
         "cd",
+        "clear",
+        "cls",
+        "history",
         "pwd",
         "exit",
         "help",
@@ -37,6 +40,22 @@ pub(crate) fn dispatch(
     let outcome = match arguments[0].to_str() {
         Some("pwd") => pwd(shell, args, io)?,
         Some("cd") => cd(shell, args, io)?,
+        Some(name @ ("clear" | "cls")) => {
+            if !args.is_empty() {
+                return fail(io, name, "expected no arguments", 2).map(Some);
+            }
+            #[cfg(windows)]
+            if io.is_terminal(1)
+                && let Some(file) = io.output_file()?
+                && !platform::enable_virtual_terminal_output(&file)
+            {
+                return fail(io, name, "cannot enable terminal output", 1).map(Some);
+            }
+            io.out(format_args!("\x1b[2J\x1b[H"))?;
+            io.output().flush()?;
+            Outcome::Continue(0)
+        }
+        Some("history") => Outcome::Continue(shell.history_builtin(args, io)?),
         Some("exit") => exit(shell, args, io)?,
         Some(name @ ("help" | "man")) => Outcome::Continue(crate::manual::run(name, args, io)?),
         #[cfg(windows)]

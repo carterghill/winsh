@@ -376,17 +376,49 @@ To turn off previews, set `shell.autosuggestions` to `false` in
 
 At the prompt, press ↑ to recall a command, edit it, and press Enter to run it.
 Press ↓ to move forward through history and return to the line you were typing.
-Multiline commands are stored as single entries. Winsh skips blank commands,
-consecutive duplicates, and input canceled with Ctrl+C.
+Multiline commands are stored as single entries. Winsh skips blank commands
+and input canceled with Ctrl+C.
 
-Winsh saves each submitted command before running it, so closing the terminal
+| Command | Behavior |
+| --- | --- |
+| `history` | List this session's commands with line numbers, oldest first. |
+| `history 10` | Show the ten most recent entries with their original numbers. |
+| `history -c` | Clear this session's list, recall and suggestions, and empty the saved history file. Other open tabs retain their in-memory lists. |
+| `clear` or `cls` | Clear the visible screen and move the cursor to the top left. History and terminal scrollback are separate and remain available. |
+
+**To keep a command out of history, type a space before it.** With the
+default `HISTCONTROL=ignoreboth`, the second command below runs without
+entering the history file, Up-arrow recall, or autosuggestions.
+
+~~~sh
+echo saved
+ echo skipped
+~~~
+
+The space must be the first character of the first line. It covers the
+whole command, including continuation lines. This controls winsh history
+only. The command can still appear on screen, in scrollback, in process
+arguments, or in logs kept by other programs.
+
+Winsh supports these Bash `HISTCONTROL` settings. Set one in `winshrc` to
+change the default, or at the prompt to affect subsequent commands.
+
+| Value | What winsh skips |
+| --- | --- |
+| `ignorespace` | Commands starting with a space. |
+| `ignoredups` | Commands identical to the last saved entry. |
+| `ignoreboth` or `ignorespace:ignoredups` | Both of the above. |
+| Empty or unset | Neither filter applies. |
+
+Winsh saves each accepted command before running it, so closing the terminal
 or restarting it with `dev.cmd` keeps the last command. New sessions load up to
 1,000 entries from `%LOCALAPPDATA%\winsh\history` on Windows. Set
 `WINSH_HISTORY_FILE` in the launching environment to use a different file.
-An empty value keeps history in memory for that session. Scripts, `-c`, and
-piped input do not add entries. Winsh uses basic console input when output is
-redirected or the terminal advertises limited editing support (such as `TERM=dumb`).
-History navigation requires the interactive editor.
+An empty value keeps history in memory for that session. Scripts, `winsh -c`,
+and piped input do not load or save interactive history. Winsh uses basic
+console input when output is redirected or the terminal advertises limited
+editing support (such as `TERM=dumb`). Basic console input keeps an in-memory
+list. History navigation requires the interactive editor.
 
 ## Tab completion
 

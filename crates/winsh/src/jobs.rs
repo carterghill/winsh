@@ -250,6 +250,8 @@ enum Input {
 }
 #[derive(Serialize, Deserialize)]
 struct Request {
+    #[serde(default)]
+    history: std::collections::VecDeque<String>,
     task: Task,
     input: Input,
     variables: BTreeMap<String, OsString>,
@@ -464,6 +466,13 @@ impl Shell {
     fn request(&self, task: Task, input: Input) -> Request {
         let shell_task = !matches!(task, Task::Program { .. });
         Request {
+            // Shell workers can run 'history | grep ...'. Native program
+            // launches and updates need no copy of the command list.
+            history: if matches!(task, Task::Pipeline(_) | Task::List(_)) {
+                (*self.history.entries).clone()
+            } else {
+                Default::default()
+            },
             task,
             input,
             variables: if shell_task {
@@ -518,6 +527,7 @@ impl Shell {
     }
 
     fn restore_request(&mut self, request: Request) -> Task {
+        self.initialize_history(None, request.history);
         self.variables = request.variables;
         self.attributes = request.attributes;
         self.unassigned_exports = request.unassigned_exports;

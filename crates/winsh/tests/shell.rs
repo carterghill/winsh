@@ -84,6 +84,66 @@ impl Fixture {
 }
 
 #[test]
+fn history_filters_whole_commands_before_listing_and_clears_only_the_owner() {
+    let mut f = Fixture::new();
+    let path = f.root.0.join("history");
+    fs::write(&path, "#V2\necho first\n").unwrap();
+    f.shell
+        .initialize_history(Some(path.clone()), ["echo first".into()].into());
+    f.run("HISTCONTROL=ignoreboth");
+    assert!(!f.shell.remember_command("echo first"));
+    assert!(!f.shell.remember_command(" echo 'private\nmultiline'"));
+    assert!(f.shell.remember_command("echo 'two\nlines'"));
+    assert_eq!(f.run("history 1; history 0").status(), 0);
+    assert_eq!(f.out(), "    2  echo 'two\nlines'\n");
+    for bad in ["history -1", "history abc", "history -c 3"] {
+        assert_eq!(f.run(bad).status(), 2);
+    }
+    assert_eq!(f.run("(history -c); history | cat").status(), 0);
+    assert!(
+        f.out()
+            .ends_with("    1  echo first\n    2  echo 'two\nlines'\n")
+    );
+    assert!(!fs::read(&path).unwrap().is_empty());
+    assert_eq!(f.run("history -c").status(), 0);
+    assert!(f.shell.history_is_empty());
+    assert!(fs::read(path).unwrap().is_empty());
+}
+
+#[test]
+fn history_control_changes_apply_to_the_next_submission() {
+    let mut f = Fixture::new();
+    f.run("HISTCONTROL=ignorespace");
+    assert!(f.shell.remember_command("echo kept"));
+    assert!(f.shell.remember_command("echo kept"));
+    assert!(!f.shell.remember_command(" echo skipped"));
+    f.run("HISTCONTROL=ignoredups");
+    assert!(f.shell.remember_command(" echo kept"));
+    assert!(!f.shell.remember_command(" echo kept"));
+    f.run("HISTCONTROL=ignorespace:ignoredups");
+    assert!(!f.shell.remember_command(" echo private"));
+    assert!(f.shell.remember_command("echo duplicate"));
+    assert!(!f.shell.remember_command("echo duplicate"));
+    f.run("HISTCONTROL=");
+    assert!(f.shell.remember_command("echo duplicate"));
+    assert!(f.shell.remember_command(" echo kept"));
+    assert!(!f.shell.remember_command("   "));
+}
+
+#[test]
+fn screen_and_history_builtins_respect_redirection() {
+    let mut f = Fixture::new();
+    assert_eq!(f.run("clear >screen; cls >>screen; history").status(), 0);
+    assert_eq!(
+        fs::read(f.root.0.join("screen")).unwrap(),
+        b"\x1b[2J\x1b[H".repeat(2)
+    );
+    assert!(f.out().is_empty());
+    assert_eq!(f.run("clear extra").status(), 2);
+    assert_eq!(f.run("cls extra").status(), 2);
+}
+
+#[test]
 fn manual_is_searchable_and_uses_shell_streams() {
     let mut f = Fixture::new();
     assert_eq!(f.run("help").status(), 0);

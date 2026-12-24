@@ -11,6 +11,7 @@ mod controls;
 mod exec;
 mod expand;
 mod glob;
+mod history;
 mod ifs;
 mod jobs;
 mod language_builtins;

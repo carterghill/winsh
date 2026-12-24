@@ -2321,6 +2321,159 @@ fn ls_lists_session_paths_without_path_tools() {
 }
 
 #[test]
+fn bundled_stream_commands_work_without_path_and_have_manual_pages() {
+    let mut f = Fixture::new();
+    assert_eq!(f.run("unset PATH").status(), 0);
+    for name in ["head", "tail", "wc", "sleep", "env", "tee"] {
+        assert_eq!(f.run(&format!("command -v {name}")).status(), 0);
+        assert_eq!(f.run(&format!("man {name} >page")).status(), 0);
+        let page = fs::read(f.root.0.join("page")).unwrap();
+        let output = cli(&["--utility", name, "--help"], b"");
+        assert!(output.status.success());
+        assert_eq!(output.stdout, page);
+    }
+    let script = r#"sleep 0 && printf 'a\r\nb\nc\n' | env -i head -2 | tee copy | tail -n +2 | wc -c >count"#;
+    assert_eq!(f.run(script).status(), 0, "{}", f.err());
+    assert_eq!(fs::read(f.root.0.join("copy")).unwrap(), b"a\r\nb\n");
+    assert_eq!(fs::read(f.root.0.join("count")).unwrap(), b"2\n");
+    assert!(f.err().is_empty());
+}
+
+#[test]
+fn head_and_tail_select_lines_bytes_and_multiple_inputs() {
+    let input = b"a\r\nb\n\nc\0\xff";
+    for (script, expected) in [
+        ("head", &input[..]),
+        ("head -2", &input[..5]),
+        ("head -n -2", &input[..5]),
+        ("tail -n2", &input[5..]),
+        ("tail --lines=+2", &input[3..]),
+        ("tail --bytes 3", &input[6..]),
+        ("tail -c +3", &input[2..]),
+        ("head -c-3", &input[..6]),
+        ("head -c 2", &input[..2]),
+        ("head -qn1 - -", &input[..5]),
+        ("tail -n 0", &input[..0]),
+        ("head -c0", &input[..0]),
+    ] {
+        let output = cli(&["-c", script], input);
+        assert!(output.status.success(), "{script}");
+        assert_eq!(output.stdout, expected, "{script}");
+    }
+    let mut f = Fixture::new();
+    fs::write(f.root.0.join("-log"), "a\nb\n").unwrap();
+    fs::write(f.root.0.join("log two"), "c\nd\n").unwrap();
+    assert_eq!(f.run("tail -1 -- -log 'log two'").status(), 0);
+    assert_eq!(f.out(), "==> -log <==\nb\n\n==> log two <==\nd\n");
+    assert_eq!(f.run("head -q missing 'log two'").status(), 1);
+    assert!(f.out().ends_with("c\nd\n"));
+    assert!(f.err().contains("missing"));
+    for invalid in ["head -n", "tail -c abc", "head -f", "tail -n ++1"] {
+        assert_eq!(f.run(invalid).status(), 1);
+    }
+}
+
+#[test]
+fn byte_windows_and_tee_preserve_binary_data_across_buffers() {
+    let mut f = Fixture::new();
+    let root = f.root.0.clone();
+    let bytes: Vec<u8> = (0..=255).cycle().take(170_003).collect();
+    fs::write(root.join("input"), &bytes).unwrap();
+    fs::write(root.join("copy"), vec![1; 200_000]).unwrap();
+    assert_eq!(f.run("cat input | head -c 8 >prefix").status(), 0);
+    assert_eq!(fs::read(root.join("prefix")).unwrap(), &bytes[..8]);
+    assert!(f.err().is_empty(), "{}", f.err());
+    assert_eq!(
+        f.run("tee copy 'second copy' <input | tail -c 10001 >end")
+            .status(),
+        0
+    );
+    for path in ["copy", "second copy"] {
+        assert_eq!(fs::read(root.join(path)).unwrap(), bytes);
+    }
+    assert_eq!(
+        fs::read(root.join("end")).unwrap(),
+        &bytes[bytes.len() - 10001..]
+    );
+    assert_eq!(f.run("head -c -10001 input >start").status(), 0);
+    assert_eq!(
+        fs::read(root.join("start")).unwrap(),
+        &bytes[..bytes.len() - 10001]
+    );
+    assert_eq!(
+        f.run("printf ok | tee -a missing/path copy >still-written")
+            .status(),
+        1
+    );
+    assert_eq!(fs::read(root.join("still-written")).unwrap(), b"ok");
+    assert_eq!(
+        fs::read(root.join("copy")).unwrap(),
+        [&bytes[..], b"ok"].concat()
+    );
+    fs::hard_link(root.join("input"), root.join("alias")).unwrap();
+    assert_eq!(f.run("tee alias <input >/dev/null").status(), 1);
+    assert_eq!(fs::read(root.join("input")).unwrap(), bytes);
+}
+
+#[test]
+fn wc_counts_utf8_words_lf_bytes_and_totals_across_chunk_boundaries() {
+    let mut f = Fixture::new();
+    let first = "a".repeat(32767) + "🦀\tcat\r\n";
+    fs::write(f.root.0.join("one"), first).unwrap();
+    fs::write(f.root.0.join("two"), "a\u{2003}b").unwrap();
+    assert_eq!(f.run("wc -lwmc one two; wc <two").status(), 0);
+    assert_eq!(
+        f.out(),
+        "1 2 32774 32777 one\n0 2 3 5 two\n1 4 32777 32782 total\n0 2 5\n"
+    );
+    let result = cli(&["--utility", "wc", "-lmcL"], b"x\tab\r\n\xff!");
+    assert_eq!(result.stdout, b"1 7 8 10\n");
+    assert_eq!(f.run("wc -l absent two").status(), 1);
+    assert!(f.err().contains("absent"));
+}
+
+#[test]
+fn env_isolates_exported_values_and_forwards_native_status() {
+    let mut f = Fixture::new();
+    let child = quote(helper());
+    let script = format!(
+        r#"
+        export WINSH_TEST_VALUE=parent
+        env -i0 X= Y='a=b'
+        env WINSH_TEST_VALUE='child value' {child} env WINSH_TEST_VALUE
+        env -u WINSH_TEST_VALUE {child} env-is-set WINSH_TEST_VALUE || printf ':absent'
+        printf ':%s' "$WINSH_TEST_VALUE"
+    "#
+    );
+    assert_eq!(f.run(&script).status(), 0, "{}", f.err());
+    assert_eq!(f.out(), "X=\0Y=a=b\0child value:absent:parent");
+    assert_eq!(f.run(&format!("env {child} status 37")).status(), 37);
+    assert_eq!(f.run("env -i nonexistent-winsh-command").status(), 127);
+    assert_eq!(f.run("env -0 cat").status(), 125);
+    assert_eq!(f.run("env -u").status(), 125);
+    assert_eq!(f.run("env -i X=abc env -u X >empty").status(), 0);
+    assert_eq!(fs::read(f.root.0.join("empty")).unwrap(), b"");
+}
+
+#[test]
+fn sleep_adds_fractional_durations_and_rejects_invalid_input() {
+    let mut f = Fixture::new();
+    let start = std::time::Instant::now();
+    assert_eq!(f.run("sleep .01s 0.01 0m 0h 0d").status(), 0);
+    assert!(start.elapsed() >= std::time::Duration::from_millis(20));
+    for cmd in [
+        "sleep",
+        "sleep -1",
+        "sleep NaN",
+        "sleep 2ms",
+        "sleep inf",
+        "sleep 1e300d",
+    ] {
+        assert_eq!(f.run(cmd).status(), 1, "{cmd}");
+    }
+}
+
+#[test]
 fn cat_streams_binary_data_and_numbers_across_operands() {
     let mut f = Fixture::new();
     fs::create_dir(f.root.0.join("work")).unwrap();
@@ -2452,6 +2605,9 @@ fn streaming_utilities_reject_their_own_output() {
     for (source, status) in [
         ("cat alias >>input", 1),
         ("cat <alias >>input", 1),
+        ("head alias >>input", 1),
+        ("tail alias >>input", 1),
+        ("wc alias >>input", 1),
         ("grep match alias >>input", 2),
     ] {
         let output = cli_bounded(&format!("cd {cwd}; {source}"));

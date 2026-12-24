@@ -95,6 +95,76 @@ pub(super) const PAGES: &[Page] = &[
         "ls -A --icons=never\n    \\ls -1",
     ),
     page(
+        &["head"],
+        "Print the first lines or bytes of files or standard input",
+        "head [-qv] [-n COUNT | -c COUNT] [--] [FILE ...]\n\
+         Print 10 lines by default. Use -n (--lines) or -c (--bytes). A negative\n\
+         count omits the last COUNT lines or bytes. -5 is short for -n 5.\n\
+         Read stdin with no files or for each -. Multiple files get headers.\n\
+         Use -q (--quiet) to hide headers or -v (--verbose) to force them.\n\
+         Line mode preserves CRLF and a partial final line. See man tail.\n\
+         Returns 1 on invalid options or I/O errors.",
+        "head -n 5 notes.txt\n    ls -1 | head -20\n    head -c 64 data.bin >prefix.bin",
+    ),
+    page(
+        &["tail"],
+        "Print the last lines or bytes or follow a growing log file",
+        "tail [-fqv] [-n COUNT | -c COUNT] [--] [FILE ...]\n\
+         Print 10 lines by default. Use -n (--lines) or -c (--bytes). Use +N to\n\
+         start at line or byte N, counting from 1. -5 is short for -n 5.\n\
+         Read stdin with no files or for each -. Multiple files get headers.\n\
+         -q (--quiet) hides headers and -v (--verbose) forces them.\n\
+         -f (--follow) watches open regular files for appended data until Ctrl+C.\n\
+         It restarts on truncation and keeps the original file on rename.\n\
+         Returns 1 on invalid options or I/O errors. See man head.",
+        "tail -n 20 build.log\n    tail -n +2 data.csv\n    tail -n 0 -f build.log",
+    ),
+    page(
+        &["wc"],
+        "Count lines, words, characters and bytes",
+        "wc [-lwcmL] [--] [FILE ...]\n\
+         Default columns are lines, words and bytes. -l (--lines) counts LF\n\
+         bytes, -w (--words) counts whitespace-separated words, -m (--chars)\n\
+         counts UTF-8 characters and -c (--bytes) counts all bytes.\n\
+         -L (--max-line-length) shows maximum display width with 8-column tab stops.\n\
+         CRLF counts as one newline. A partial final line adds no LF.\n\
+         Read stdin with no files or for each -. Multiple files get a total.\n\
+         Returns 1 on invalid options or I/O errors.",
+        "wc notes.txt\n    grep -i error build.log | wc -l\n    wc -mc a.txt b.txt",
+    ),
+    page(
+        &["sleep"],
+        "Pause for a duration in seconds, minutes, hours or days",
+        "sleep [--] NUMBER[UNIT] ...\n\
+         Use s for seconds (the default), m for minutes, h for hours or d for\n\
+         days. Fractional values are allowed. Multiple durations are added.\n\
+         Missing, negative or invalid durations return 1.",
+        "sleep 0.25\n    sleep 1m 30s && echo ready",
+    ),
+    page(
+        &["env"],
+        "Show exported environment variables or run a command with temporary values",
+        "env [-i] [-u NAME]... [-0] [--] [NAME=VALUE ...] [COMMAND [ARG ...]]\n\
+         Print exported values as NAME=VALUE. -0 (--null) uses NUL separators.\n\
+         -i (--ignore-environment) or - starts empty. -u NAME (--unset=NAME) removes\n\
+         a variable before assignments take effect. Repeat -u for more names.\n\
+         With COMMAND, run a bundled utility or external program in the modified\n\
+         environment. The current session stays unchanged. Use export to persist\n\
+         changes. -0 is only for listing. Returns the command's status, 125 on\n\
+         env errors, 126 on launch failure or 127 for a missing program.",
+        "env | grep '^PATH='\n    env -i MODE=test\n    env MODE=test winsh -c 'echo \"$MODE\"'",
+    ),
+    page(
+        &["tee"],
+        "Copy standard input to standard output and files",
+        "tee [-a | --append] [--] [FILE ...]\n\
+         Create or overwrite each file. Use -a to append. With no files, copy\n\
+         stdin to stdout. Preserve all bytes, including NUL and CRLF.\n\
+         Returns 1 on invalid options or I/O errors. A failed file does not\n\
+         prevent writes to the other files.",
+        "ls -1 | tee names.txt | wc -l\n    echo done | tee -a build.log",
+    ),
+    page(
         &["cat"],
         "Concatenate files or standard input",
         "cat [-bnu] [--] [FILE ...]\n\

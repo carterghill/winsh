@@ -43,7 +43,7 @@ on the engine and launches the shell executable as a separate process.
 | `pipeline` | Starting concurrent stages, isolated built-ins, and waiting for every stage. |
 | `redirect` | Opening files and applying descriptor changes in source order. |
 | `builtins` / `language_builtins` | Navigation, script state/control, tests, and basic text I/O. |
-| `utilities` | Directory listings, file operations, concatenation, and line filtering with session paths and standard I/O. |
+| `utilities` | File operations, streaming text and byte processing, delays and temporary environments. |
 | `platform` | Native paths, exit statuses, and process launch details. |
 | `streams` | Explicit standard I/O handles shared by built-ins and children. |
 | `console` | Executable-only console input and Windows Ctrl+C handling. |
@@ -212,7 +212,7 @@ effects against Bash, and use dash as a second reference for portable scripts.
 | --- | --- | --- |
 | 15 | Brace expansion, ANSI-C quoting, backtick substitution, here-strings and the `function` spelling. | Check expansion order, escaped characters and the final newline added by a here-string. |
 | 16 | Invocation flags, shell options, built-ins and special variables listed below. | Run scripts with `-ec`, syntax-check with `-n`, trace with `-x` and disable globbing with `set -f`. |
-| 17 | Bundle essential Unix path and text utilities, starting with `basename`, `dirname`, `head`, `tail`, `wc`, `cut`, `tr`, `sort`, `uniq` and `mktemp`. | Run a text-processing pipeline on Windows without Unix tools on PATH. |
+| 17 | Extend the bundled utilities with `basename`, `dirname`, `cut`, `tr`, `sort`, `uniq` and `mktemp`. | Run a text-processing pipeline on Windows without Unix tools on PATH. |
 | 18 | Descriptors above 2, named descriptors, process substitution, standard stream paths and `/dev/fd/N`. | Read from descriptor 3 while preserving stdin and check that consumers receive EOF. |
 | 19 | POSIX mode, special built-in error rules and broader conformance testing. | Compare installer, build, configuration and argument-parsing fixtures across Bash, Bash in POSIX mode and dash. |
 
@@ -223,7 +223,7 @@ effects against Bash, and use dash as a second reference for portable scripts.
   `disown`, directory stacks, `CDPATH` and `printf` width and precision.
   Track `LINENO`, `BASH_SOURCE`, `FUNCNAME`, `PIPESTATUS`, `BASHPID`, `SHLVL`,
   `RANDOM` and `SECONDS`. Review version reporting so scripts can identify Winsh.
-- **17 — Further utilities.** Prioritize `find`, `xargs`, `tee`, `sleep`, `env`,
+- **17 — Further utilities.** Prioritize `find`, `xargs`,
   `date`, `uname`, `whoami`, `realpath`, `readlink`, `sed` and `awk`.
   Document command precedence where Windows supplies a different utility
   under the same name, particularly `sort` and `find`.

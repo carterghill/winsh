@@ -845,6 +845,45 @@ fn winsh_file_operations_round_trip_in_the_terminal() {
 
 #[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_follows_appended_and_truncated_logs_and_interrupts_utilities() {
+    use std::io::Write;
+    let work = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = std::path::absolute(work.path().join("test log")).unwrap();
+    std::fs::write(&path, "first\ninitial-record\n").unwrap();
+    let h = Harness::shell(Path::new(""));
+    h.enter(&format!(
+        "tail -fn1 '{}'",
+        path.display().to_string().replace('\'', "'\\''")
+    ));
+    h.wait_for("\ninitial-record");
+    assert!(!h.contents().contains("\nfirst"));
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"new-record\r\n")
+        .unwrap();
+    h.wait_for("\nnew-record");
+    std::fs::write(&path, "reset\n").unwrap();
+    h.wait_for("\nreset");
+    h.session.write(vec![3]).unwrap();
+    wait_for_prompt(&h);
+    h.enter("echo tail-status-$?");
+    h.wait_for("\ntail-status-130");
+    h.enter("sleep 30 &");
+    h.wait_for("] ");
+    h.enter("kill $!; wait $!; echo sleep-status-$?");
+    h.wait_for("\nsleep-status-143");
+    h.enter("head -n 1");
+    h.enter("read-from-console");
+    h.wait_for("\nread-from-console");
+    wait_for_prompt(&h);
+    h.enter("exit");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_controls_foreground_and_background_jobs() {
     let h = Harness::shell(Path::new(""));
     h.enter(r#"powershell.exe -NoLogo -NoProfile -Command 'Write-Output ("job-" + "ready"); Start-Sleep 60' | cat"#);

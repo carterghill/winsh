@@ -70,6 +70,16 @@ pub(crate) struct Traps {
     forwards_to_parent: bool,
 }
 impl Traps {
+    // Long-running utilities yield to the evaluator, which runs the actual trap.
+    pub(crate) fn signal_pending(&self) -> bool {
+        self.observed.is_some_and(|seen| {
+            SIGNALS.iter().enumerate().any(|(i, signal)| {
+                SIGNAL_COUNTS[i].load(Ordering::Relaxed) != seen[i]
+                    && !self.actions.get(signal).is_some_and(String::is_empty)
+            })
+        })
+    }
+
     pub(crate) fn clear(&mut self) {
         self.actions.clear();
         self.inherited_listing = None;

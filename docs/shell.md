@@ -574,7 +574,7 @@ such as a Codex background server. These processes can outlive the launching job
 and terminal; they are not shell background jobs listed or controlled by `jobs`.
 
 On Windows, a background job launched at the prompt gets a private input pipe.
-The bundled `cat` and `grep` commands also use this pipe when launched directly
+The bundled `cat`, `grep`, `head`, `tail`, `wc` and `tee` commands also use this pipe when launched directly
 to read keyboard input. The shell forwards lines to the pipe while the job is
 in the foreground. Ctrl+D on an empty line closes it. In scripts, background
 input defaults to EOF. Explicit file and pipe redirections take precedence.
@@ -733,17 +733,20 @@ needed for attachment and volume mount changes.
 
 ## File utilities
 
-`ls`, `cat`, `grep`, `mkdir`, `touch`, `cp`, `mv`, and `rm` are bundled with winsh. A shell function of the same name
-takes precedence. Use an explicit path to run another version. File operands
-resolve against the shell's working directory. An operand of `-` selects stdin
-for `cat` and `grep`. With no file operands, `grep -r` searches the working
-directory. Ordinary `grep` and `cat` read stdin. Put options before operands
-and use `--` to end option parsing.
+Winsh bundles the utilities below. A shell function of the same name takes
+precedence. Use an explicit path to run another version. File operands resolve
+against the shell's working directory. With no files or a `-` operand, `cat`,
+`grep`, `head`, `tail` and `wc` read stdin. With no file operands, `grep -r`
+searches the working directory. Put options before operands and use `--` to end
+option parsing.
 
 ~~~sh
 cat -- 'part one.txt' - 'part three.txt' <middle.txt >combined.txt
 grep -inE '^(warn|error)' combined.txt
 grep -rin error logs
+head -n 1 data.csv
+tail -n +2 data.csv | tee rows.csv | wc -l
+tail -f build.log
 if grep -Fq 'build failed' combined.txt; then echo 'check the build log'; fi
 ~~~
 
@@ -754,6 +757,12 @@ if grep -Fq 'build failed' combined.txt; then echo 'check the build log'; fi
 | `ls --icons` | Add Nerd Font glyphs for named folders, empty and populated folders, and file names and extensions. |
 | `ls --directories-first` or `ls --group-directories-first` | Group directories before files. Names are sorted within each group. |
 | `cat [-bnu] [FILE ...]` | Copy bytes in order, including NULs, CRLF and a partial final line. `-n` numbers all lines, `-b` numbers nonempty lines and overrides `-n`. Numbering continues across files. `-u` requests immediate output, which is already the default. |
+| `head [-qv] [-n N] [-c N] [FILE ...]` | Print the first 10 lines by default. Choose `-n N` lines or `-c N` bytes. Negative counts omit the last N lines or bytes. |
+| `tail [-fqv] [-n N] [-c N] [FILE ...]` | Print the last 10 lines by default. Use `-n +N` or `-c +N` to start at line or byte N, counting from 1. Use `-f` to follow named regular files. |
+| `wc [-lwcmL] [FILE ...]` | Count lines, words and bytes by default. Choose LF bytes (`-l`), whitespace-separated words (`-w`), UTF-8 characters (`-m`), bytes (`-c`) or maximum display width (`-L`). Multiple files get a total. |
+| `tee [-a] [FILE ...]` | Copy stdin to stdout and each file. Create or overwrite files by default. Use `-a` or `--append` to append. Other files still receive data if one destination fails. |
+| `sleep NUMBER[UNIT] ...` | Pause for the sum of the durations. Units are seconds (`s`, default), minutes (`m`), hours (`h`) and days (`d`). Fractions work, as in `sleep 0.25`. |
+| `env [-i] [-u NAME]... [-0] [NAME=VALUE ...] [COMMAND ...]` | Print exported values, or run a bundled utility or external program with temporary changes. `-i` starts empty, `-u` removes a variable and `-0` uses NUL separators when listing. |
 | `grep [OPTIONS] PATTERN [FILE ...]` | Select matching lines. The default supports common basic regular expressions, including anchors, dot, bracket classes, star and escaped groups or repetitions. `-E` enables extended operators such as `(a|b)+`. `-F` treats the pattern as literal text. |
 | `grep -e PATTERN` | Supply a pattern beginning with a dash or repeat `-e` for alternatives. Newline-separated patterns also select any match. |
 | `grep -i -v -n` | Ignore case, invert selection, or prefix each selected line with its 1-based line number. Short flags can be combined. |
@@ -785,6 +794,23 @@ leaves the source and existing destination intact. If removing the original
 fails afterward, the command returns 1 and identifies the remaining source
 entry. A forced process exit during copying can leave a temporary directory
 named `.winsh-mv-*` beside the intended destination.
+
+`head`, `tail` and `tee` preserve the original bytes. A partial final line counts
+as a line for selection. `wc -l` counts only LF bytes, so CRLF counts once
+and a final line without LF adds nothing. Invalid UTF-8 bytes count toward
+`wc -c` and are skipped by `wc -m`.
+
+Both `head` and `tail` accept `-5` for `-n 5`, `--lines` for `-n` and `--bytes`
+for `-c`. They label multiple files by default. Use `-q` to suppress headers or
+`-v` to force them. To watch only new log entries, use `tail -n 0 -f build.log`.
+It follows the open file across renames and restarts at the beginning if it
+detects truncation. Press Ctrl+C to stop.
+
+Use `env MODE=test winsh -c 'echo "$MODE"'` to pass a value to a child process.
+The calling shell keeps its original environment. `env` returns the child's
+status, 125 for its own errors, 126 for a launch failure or 127 for a missing
+program. `head`, `tail`, `wc`, `tee` and `sleep` return 0 on success and 1 for
+invalid arguments or I/O errors. All six support `--help` and `man NAME`.
 
 `ls` exits with 0 on success, 1 for an error reading a directory entry, and 2 for an invalid option, inaccessible operand, or output error.
 `cat` exits with 0 on success and 1 on error. `grep` exits with 0 if it selects
@@ -837,8 +863,8 @@ create/truncate files and return 0 on success.
 On Windows the exact path `/dev/null` opens the `NUL` device for redirections,
 including those on native commands. Reads return EOF and writes discard data.
 For example, `command -v git >/dev/null 2>&1` checks for Git quietly.
-The bundled `cat` and `grep` and the `source` and `.` built-ins also accept
-`/dev/null` as input. Native programs receive their argument strings unchanged.
+The bundled `cat`, `grep`, `head`, `tail`, `wc` and the `source` and `.` built-ins
+also accept `/dev/null` as input. Native programs receive their argument strings unchanged.
 
 A here-document starts on the next line and ends at a line containing only
 the delimiter. Quote or escape any part of the delimiter to keep the body

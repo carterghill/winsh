@@ -144,8 +144,9 @@ program.exe |& findstr.exe error
 See [redirections and pipelines](docs/shell.md#redirections-and-pipelines) for
 descriptor handling, exit statuses, and the supported subset.
 
-`ls`, `cat`, `grep`, `mkdir`, `touch`, `cp`, `mv`, and `rm` ship inside
-`winsh.exe`. Use them at the prompt or in a script, or run
+`ls`, `cat`, `grep`, `head`, `tail`, `wc`, `tee`, `sleep`, `env`, `mkdir`,
+`touch`, `cp`, `mv`, and `rm` ship inside `winsh.exe`. Try
+`ls -1 | head -n 5` or `man tail` at the prompt, or run
 `cargo run -- --utility grep -in windows README.md` from PowerShell.
 See the [utility options and exit statuses](docs/shell.md#file-utilities).
 On Windows, `df -h .` reports space on the volume containing the current

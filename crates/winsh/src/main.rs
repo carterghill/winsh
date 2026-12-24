@@ -18,7 +18,8 @@ Usage: winsh [--help | --version]
 
 With no arguments, read commands from the terminal or standard input.
 At the prompt, use help for a tour, man [COMMAND] for details, or man -k [KEYWORD] to search.
-Bundled utilities include cat, cp, grep, ls, mkdir, mv, rm, and touch.
+Bundled utilities include cat, cp, env, grep, head, ls, mkdir, mv, rm,
+sleep, tail, tee, touch, and wc.
 On Windows, use pkg install python3 or pkg install <WinGet-package-ID>.
 Use update on Windows to check for a newer winsh release.
 Use startup on Windows to manage opt-in sign-in scripts.

@@ -18,6 +18,8 @@ mod df;
 mod diskimage;
 #[cfg(windows)]
 mod du;
+mod ends;
+mod env;
 mod files;
 mod grep;
 #[cfg(windows)]
@@ -29,8 +31,11 @@ mod lsblk;
 mod mounts;
 #[cfg(windows)]
 mod pkg;
+mod sleep;
+mod tee;
 #[cfg(windows)]
 mod units;
+mod wc;
 
 #[cfg(windows)]
 pub(crate) use {
@@ -39,7 +44,7 @@ pub(crate) use {
 };
 
 /// Utilities bundled in winsh. Embedders can run them with explicit session I/O.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Utility {
     #[cfg(windows)]
     Blkid,
@@ -51,9 +56,11 @@ pub enum Utility {
     Diskimage,
     #[cfg(windows)]
     Du,
+    Env,
     #[cfg(windows)]
     Findmnt,
     Grep,
+    Head,
     #[cfg(windows)]
     Ip,
     Ls,
@@ -68,9 +75,13 @@ pub enum Utility {
     #[cfg(windows)]
     Pkg,
     Rm,
+    Sleep,
+    Tail,
+    Tee,
     Touch,
     #[cfg(windows)]
     Umount,
+    Wc,
 }
 
 impl Utility {
@@ -85,9 +96,11 @@ impl Utility {
         ("diskimage", Self::Diskimage),
         #[cfg(windows)]
         ("du", Self::Du),
+        ("env", Self::Env),
         #[cfg(windows)]
         ("findmnt", Self::Findmnt),
         ("grep", Self::Grep),
+        ("head", Self::Head),
         #[cfg(windows)]
         ("ip", Self::Ip),
         ("ls", Self::Ls),
@@ -102,9 +115,13 @@ impl Utility {
         #[cfg(windows)]
         ("pkg", Self::Pkg),
         ("rm", Self::Rm),
+        ("sleep", Self::Sleep),
+        ("tail", Self::Tail),
+        ("tee", Self::Tee),
         ("touch", Self::Touch),
         #[cfg(windows)]
         ("umount", Self::Umount),
+        ("wc", Self::Wc),
     ];
 
     pub fn from_name(name: &OsStr) -> Option<Self> {
@@ -119,15 +136,34 @@ impl Utility {
     pub(crate) fn reads_stdin(self, args: &[OsString]) -> bool {
         let files = match self {
             Self::Cat => cat_options(args).ok().map(|(_, _, files)| files),
+            Self::Env => return env::reads_stdin(args),
             Self::Grep => return grep::reads_stdin(args),
+            Self::Head | Self::Tail => ends::operands(self, args).ok(),
+            Self::Tee => return true,
+            Self::Wc => wc::options(args).ok().map(|(_, files)| files),
             _ => None,
         };
         files.is_some_and(|files| operands(files).any(|f| f == "-"))
     }
 
     pub fn run(self, shell: &Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<i32> {
+        if matches!(
+            self,
+            Self::Env | Self::Head | Self::Sleep | Self::Tail | Self::Tee | Self::Wc
+        ) && args.len() == 1
+            && args[0] == "--help"
+        {
+            let name = Self::COMMANDS.iter().find(|(_, u)| *u == self).unwrap().0;
+            return crate::manual::run("help", &[name.into()], io);
+        }
         let (name, failure, result) = match self {
             Self::Cat => ("cat", 1, cat(shell, args, io)),
+            Self::Env => ("env", 125, env::run(shell, args, io)),
+            Self::Head => ("head", 1, ends::run(self, shell, args, io)),
+            Self::Sleep => ("sleep", 1, sleep::run(shell, args)),
+            Self::Tail => ("tail", 1, ends::run(self, shell, args, io)),
+            Self::Tee => ("tee", 1, tee::run(shell, args, io)),
+            Self::Wc => ("wc", 1, wc::run(shell, args, io)),
             #[cfg(windows)]
             Self::Df => ("df", 1, df::run(shell, args, io)),
             #[cfg(windows)]
@@ -188,12 +224,23 @@ impl Utility {
         };
         match result {
             Ok(status) => Ok(status),
+            // Short readers such as head close the pipe deliberately. Preserve
+            // the producer's failure for pipefail without printing an OS error.
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(failure),
             Err(error) => {
                 io.err(format_args!("{name}: {error}\n"))?;
                 Ok(failure)
             }
         }
     }
+}
+
+fn interrupted(shell: &Shell) -> bool {
+    shell.traps.signal_pending()
+        || shell
+            .cancellation
+            .as_ref()
+            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 fn operands(files: &[OsString]) -> impl Iterator<Item = &OsStr> {
@@ -231,6 +278,15 @@ fn open_input(
     if name == "-" && io.inherits_console_input() {
         return Ok(Box::new(io::stdin()));
     }
+    Ok(Box::new(input_file(shell, io, name, output)?))
+}
+
+fn input_file(
+    shell: &Shell,
+    io: &ShellIo,
+    name: &OsStr,
+    output: Option<&Handle>,
+) -> io::Result<File> {
     let file = if name == "-" {
         io.input_file()?
     } else {
@@ -242,7 +298,7 @@ fn open_input(
     {
         return Err(io::Error::other("input file is also the output file"));
     }
-    Ok(Box::new(file))
+    Ok(file)
 }
 
 fn cat_options(mut args: &[OsString]) -> Result<(bool, bool, &[OsString]), char> {

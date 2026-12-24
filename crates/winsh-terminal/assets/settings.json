@@ -3,6 +3,7 @@
     "autosuggestions": true
   },
   "terminal": {
+    "search_shortcut": "ctrl+f",
     "font_family": "Cascadia Mono",
     "font_size_px": 14,
     "new_tab_directory": { "mode": "current" }

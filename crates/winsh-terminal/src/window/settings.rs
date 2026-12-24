@@ -1,3 +1,4 @@
+use super::keymap::Chord;
 use serde::Deserialize;
 use std::{
     fs,
@@ -41,12 +42,25 @@ struct Settings {
     terminal: TerminalSettings,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub(super) struct TerminalSettings {
     #[serde(flatten)]
     pub font: FontSettings,
     pub new_tab_directory: NewTabDirectory,
+    pub search_shortcut: Option<Chord>,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self {
+            font: FontSettings::default(),
+            new_tab_directory: NewTabDirectory::default(),
+            search_shortcut: Some(
+                Chord::try_from("ctrl+f".to_owned()).expect("valid search shortcut"),
+            ),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

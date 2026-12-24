@@ -194,6 +194,9 @@ Click within the input line to position the cursor, or drag to highlight text.
 Right-click to copy highlighted text.
 Ctrl+Shift+C copies the selection, or the visible screen when nothing is selected.
 Use Ctrl+Shift+V to paste and the mouse wheel or Shift+PageUp/PageDown to scroll.
+Ctrl+F searches the active tab's screen and scrollback. Press Enter for
+an older match, Shift+Enter for a newer one, and Esc to close search.
+Change `terminal.search_shortcut` in `settings.json` to rebind Ctrl+F.
 `exit` closes the window. See
 [the terminal guide](docs/terminal.md) for controls, other shells, and limits.
 
@@ -205,7 +208,7 @@ folder or a custom folder in `%APPDATA%\winsh\settings.json`. The same file
 controls the font, which defaults to Cascadia Mono at 14 logical pixels.
 [Terminal settings](docs/terminal.md#terminal-settings)
 
-Edit terminal shortcuts in `%APPDATA%\winsh\keymap.json`. By default,
+Edit other terminal shortcuts in `%APPDATA%\winsh\keymap.json`. By default,
 Ctrl+Left/Right switches tabs, Ctrl+Shift+Left/Right moves the active tab,
 and Alt+Left/Right moves one word at the winsh
 prompt. Saved bindings apply to open windows. [Keyboard shortcuts](docs/terminal.md#keyboard-shortcuts)

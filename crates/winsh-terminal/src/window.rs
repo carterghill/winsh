@@ -47,6 +47,7 @@ mod fonts;
 mod keyboard;
 mod keymap;
 mod mouse;
+mod search;
 mod settings;
 mod titlebar;
 use copy_notice::CopyNotice;
@@ -115,7 +116,7 @@ pub fn run(program: &Path, arguments: &[OsString]) -> io::Result<i32> {
             WS_EX_ACCEPTFILES,
             class.lpszClassName,
             w!("winsh"),
-            WS_OVERLAPPEDWINDOW,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             rectangle.right - rectangle.left,
@@ -141,6 +142,7 @@ pub fn run(program: &Path, arguments: &[OsString]) -> io::Result<i32> {
     }
     let mut message = MSG::default();
     let mut shortcut_keys = [false; 256];
+    let mut held_modifiers = [false; 256];
     loop {
         // SAFETY: valid output MSG, no filtering, message dispatch on owner thread.
         let result = unsafe { GetMessageW(&mut message, ptr::null_mut(), 0, 0) };
@@ -156,7 +158,7 @@ pub fn run(program: &Path, arguments: &[OsString]) -> io::Result<i32> {
         }
         // SAFETY: a message obtained from GetMessageW.
         unsafe {
-            if message.hwnd == hwnd
+            if (message.hwnd == hwnd || (!state.edit.is_null() && message.hwnd == state.edit))
                 && matches!(
                     message.message,
                     WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP
@@ -167,6 +169,23 @@ pub fn run(program: &Path, arguments: &[OsString]) -> io::Result<i32> {
                 let down = matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let keyboard = KeyboardState::read();
                 let shortcut = &mut shortcut_keys[message.wParam];
+                let modifier = matches!(code, VK_SHIFT | VK_CONTROL | VK_MENU);
+                if state.search.is_some() {
+                    // Release modifiers the hosted app saw before focus moved.
+                    if !down && std::mem::take(&mut held_modifiers[message.wParam]) {
+                        state.terminal_key(code, message.lParam, false, &keyboard);
+                        continue;
+                    }
+                    *shortcut = down;
+                    if down && search::handle_key(hwnd, &mut *state, code, keyboard.modifiers()) {
+                        refresh(hwnd, &mut *state, true);
+                        continue;
+                    }
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                    continue;
+                }
+                held_modifiers[message.wParam] = down && modifier;
                 if down {
                     *shortcut = state.shortcut(
                         code,
@@ -309,6 +328,8 @@ struct State {
     settings_file: Option<ConfigFile<TerminalSettings>>,
     keymap: Keymap,
     keymap_file: Option<ConfigFile<Keymap>>,
+    search: Option<search::Search>,
+    edit: HWND,
     symbols: Symbols,
     focused: bool,
     cursor_visible: bool,
@@ -331,7 +352,7 @@ impl State {
             .as_ref()
             .map(|dir| ConfigFile::open(dir.join("settings.json")));
         let keymap_file: Option<ConfigFile<Keymap>> =
-            config_dir.map(|dir| ConfigFile::open(dir.join("keymap.json")));
+            config_dir.map(|dir| Keymap::open(dir.join("keymap.json")));
         let (keymap, error) = match keymap_file.as_ref().map(|file| &file.current) {
             Some(Ok(map)) => (map.clone(), None),
             Some(Err(error)) => (Keymap::default(), Some(error.clone())),
@@ -364,6 +385,8 @@ impl State {
             settings_file,
             keymap,
             keymap_file,
+            search: None,
+            edit: ptr::null_mut(),
             symbols,
             focused: false,
             cursor_visible: true,
@@ -414,6 +437,7 @@ impl State {
     }
 
     fn select(&mut self, index: usize) {
+        self.search = None;
         self.active = index;
         self.title_dirty = true;
         self.cursor_visible = true;
@@ -447,7 +471,12 @@ impl State {
         if !self.tabs.is_empty() {
             self.layout.remove_tab(index);
             let active = self.active - usize::from(index < self.active);
-            self.select(active.min(self.tabs.len() - 1));
+            if self.search.is_some() && index != self.active {
+                self.active = active;
+                self.relayout(self.layout.width, false);
+            } else {
+                self.select(active.min(self.tabs.len() - 1));
+            }
         }
     }
 
@@ -487,6 +516,19 @@ impl State {
             }
             Control::Previous => self.select_previous_tab(),
             Control::Next => self.select_next_tab(),
+            Control::Older | Control::Newer => {
+                if let Some(search) = &mut self.search {
+                    search.step(
+                        &mut self.tabs[self.active].terminal.lock().unwrap(),
+                        control == Control::Older,
+                    );
+                }
+            }
+            Control::CloseFind => {
+                self.search = None;
+                self.hover = None;
+                self.pressed = None;
+            }
             _ => {}
         }
         Ok(())
@@ -536,12 +578,18 @@ impl State {
         self.send(keyboard::kitty::committed_text(text, flags));
     }
 
+    fn action(&self, code: u16, modifiers: Modifiers) -> Option<Action> {
+        self.keymap
+            .action(code, modifiers, self.settings.search_shortcut)
+    }
+
     fn shortcut(&mut self, code: u16, modifiers: Modifiers, repeat: bool, hwnd: HWND) -> bool {
-        let Some(action) = self.keymap.action(code, modifiers) else {
+        let Some(action) = self.action(code, modifiers) else {
             return false;
         };
         match action {
             Action::NewTab
+            | Action::Find
             | Action::CloseTab
             | Action::PreviousTab
             | Action::NextTab
@@ -554,6 +602,10 @@ impl State {
                 }
             }
             Action::CloseTab => self.close(self.active),
+            Action::Find => {
+                self.search = Some(search::Search::default());
+                self.gesture = None;
+            }
             Action::PreviousTab => self.select_previous_tab(),
             Action::NextTab => self.select_next_tab(),
             Action::MoveTabLeft => self.move_active_tab(-1),
@@ -694,6 +746,9 @@ impl State {
             let mut terminal = tab.terminal.lock().unwrap();
             if index == self.active {
                 redraw |= terminal.take_dirty();
+                if let Some(search) = &mut self.search {
+                    redraw |= search.refresh(&mut terminal, now);
+                }
             }
             if let Some(title) = terminal.take_title() {
                 let title = if title.is_empty() {
@@ -785,6 +840,9 @@ impl State {
                 if dirty.bottom > self.layout.height {
                     self.paint_terminal(memory);
                     self.current().copy_notice.paint(memory, self);
+                    if let (Some(bar), Some(search)) = (self.find_bar(), &self.search) {
+                        bar.paint(memory, self, search);
+                    }
                 }
             }
             BitBlt(
@@ -807,8 +865,17 @@ impl State {
             let terminal = self.current().terminal.lock().unwrap();
             let screen = terminal.screen();
             let (rows, columns) = screen.size();
+            let first_row = self
+                .search
+                .as_ref()
+                .map_or(0, |s| s.first_row(self, screen, origin_y));
+            let origin_y = origin_y - i32::from(first_row) * self.fonts.height;
             let mut segment_background = None;
-            for row in 0..rows {
+            let mut highlights = self.search.as_ref().map(|_| vec![None; columns as usize]);
+            for row in first_row..rows {
+                if let (Some(search), Some(colors)) = (&self.search, &mut highlights) {
+                    search.highlights(screen, row, colors);
+                }
                 let mut cells = 0..columns;
                 while let Some(column) = cells.next() {
                     let Some(cell) = screen.cell(row, column) else {
@@ -817,7 +884,13 @@ impl State {
                     if cell.is_wide_continuation() {
                         continue;
                     }
-                    let (foreground, background) = cell_colors(cell);
+                    let highlight = highlights
+                        .as_ref()
+                        .and_then(|colors| colors[column as usize]);
+                    let (foreground, background) = match highlight {
+                        Some(color) => (DEFAULT_BACKGROUND, color),
+                        None => cell_colors(cell),
+                    };
                     if segment_background != Some(background) {
                         segment_background = None;
                     }
@@ -839,6 +912,9 @@ impl State {
                     let symbol = self.symbols.glyph(contents);
                     let spaced = symbol.is_some()
                         && !cell.is_wide()
+                        && highlights.as_ref().is_none_or(|colors| {
+                            colors.get(column as usize + 1).is_none_or(Option::is_none)
+                        })
                         && can_share_symbol_space(screen.cell(row, column + 1), background);
                     if spaced {
                         // Paint the blank's background together with the icon so it
@@ -955,7 +1031,7 @@ impl State {
                 IntersectClipRect(
                     memory,
                     padding,
-                    origin_y,
+                    self.layout.height + padding,
                     padding + i32::from(columns) * self.fonts.width,
                     origin_y + i32::from(rows) * self.fonts.height,
                 );
@@ -991,6 +1067,7 @@ impl State {
                 RestoreDC(memory, saved);
             }
             if self.focused
+                && self.search.is_none()
                 && self.cursor_visible
                 && !screen.hide_cursor()
                 && screen.scrollback() == 0
@@ -1029,6 +1106,7 @@ unsafe fn refresh(hwnd: HWND, state: *mut State, redraw: bool) {
             DestroyWindow(hwnd);
             return;
         }
+        search::sync_edit(hwnd, state);
         if std::mem::take(&mut (*state).title_dirty) {
             let tab = (*state).current();
             let title = if tab.title == "winsh" {
@@ -1067,7 +1145,8 @@ unsafe fn activate(hwnd: HWND, state: *mut State, control: Control) {
     }
 }
 
-fn invalidate_bar(hwnd: HWND, layout: &Layout) {
+fn invalidate_controls(hwnd: HWND, state: &State) {
+    let layout = &state.layout;
     let bounds = RECT {
         left: 0,
         top: 0,
@@ -1075,7 +1154,12 @@ fn invalidate_bar(hwnd: HWND, layout: &Layout) {
         bottom: layout.height,
     };
     // SAFETY: the RECT is valid for this call on the live window.
-    unsafe { InvalidateRect(hwnd, &bounds, 0) };
+    unsafe {
+        InvalidateRect(hwnd, &bounds, 0);
+        if let Some(bar) = state.find_bar() {
+            InvalidateRect(hwnd, &bar.bounds, 0);
+        }
+    }
 }
 
 // Only the messages that need State borrow its pointer. In particular, default
@@ -1163,6 +1247,7 @@ unsafe extern "system" fn window_proc(
                     (lparam as u32 & 0xffff) as i32,
                     ((lparam as u32 >> 16) & 0xffff) as i32,
                 );
+                search::place_edit(state);
                 InvalidateRect(hwnd, ptr::null(), 0);
                 0
             }
@@ -1185,6 +1270,10 @@ unsafe extern "system" fn window_proc(
                 0
             }
             WM_SETFOCUS | WM_KILLFOCUS if !state.is_null() => {
+                if message == WM_SETFOCUS && !(*state).edit.is_null() {
+                    SetFocus((*state).edit);
+                    return 0;
+                }
                 (*state).focused = message == WM_SETFOCUS;
                 if message == WM_KILLFOCUS && GetCapture() == hwnd {
                     ReleaseCapture();
@@ -1197,9 +1286,13 @@ unsafe extern "system" fn window_proc(
                 0
             }
             WM_TIMER if !state.is_null() => {
+                let label = (*state).fonts.label();
                 let redraw = (*state).tick();
+                if label != (*state).fonts.label() {
+                    search::place_edit(state);
+                }
                 if (*state).scroll_tab_drag(Instant::now()) {
-                    invalidate_bar(hwnd, &(*state).layout);
+                    invalidate_controls(hwnd, &*state);
                 }
                 if (*state).layout.advance(Instant::now()) {
                     let mut pt = POINT::default();
@@ -1207,20 +1300,37 @@ unsafe extern "system" fn window_proc(
                         && WindowFromPoint(pt) == hwnd
                         && ScreenToClient(hwnd, &mut pt) != 0
                     {
-                        (*state).layout.hit(pt.x, pt.y)
+                        (*state).control_at(pt)
                     } else {
                         None
                     };
                     if !redraw {
-                        invalidate_bar(hwnd, &(*state).layout);
+                        invalidate_controls(hwnd, &*state);
                     }
                 }
                 refresh(hwnd, state, redraw);
                 0
             }
+            WM_CTLCOLOREDIT => {
+                let dc = wparam as HDC;
+                SetTextColor(dc, DEFAULT_FOREGROUND);
+                SetBkColor(dc, search::FIELD);
+                SetDCBrushColor(dc, search::FIELD);
+                GetStockObject(DC_BRUSH) as LRESULT
+            }
+            WM_COMMAND
+                if !state.is_null()
+                    && lparam != 0
+                    && lparam as HWND == (*state).edit
+                    && (wparam >> 16) as u32 == EN_CHANGE =>
+            {
+                search::changed(state);
+                InvalidateRect(hwnd, ptr::null(), 0);
+                0
+            }
             WM_DROPFILES => {
                 let drop = wparam as HDROP;
-                if !state.is_null() && !(*state).tabs.is_empty() {
+                if !state.is_null() && !(*state).tabs.is_empty() && (*state).search.is_none() {
                     match file_drop::text(drop, &(*state).program) {
                         Ok(text) if !text.is_empty() => {
                             let mode = (*state).paste_mode();
@@ -1235,6 +1345,9 @@ unsafe extern "system" fn window_proc(
                 }
                 DragFinish(drop);
                 0
+            }
+            WM_CHAR | WM_SYSCHAR | WM_UNICHAR if !state.is_null() && !(*state).edit.is_null() => {
+                SendMessageW((*state).edit, message, wparam, lparam)
             }
             WM_CHAR | WM_SYSCHAR if !state.is_null() => {
                 let unit = wparam as u16;
@@ -1281,7 +1394,7 @@ unsafe extern "system" fn window_proc(
                 let mut pt = POINT::default();
                 GetCursorPos(&mut pt);
                 ScreenToClient(hwnd, &mut pt);
-                let cursor = if pt.y < (*state).layout.height {
+                let cursor = if pt.y < (*state).layout.height || (*state).control_at(pt).is_some() {
                     IDC_ARROW
                 } else {
                     IDC_IBEAM
@@ -1300,13 +1413,13 @@ unsafe extern "system" fn window_proc(
                     return 0;
                 }
                 if (*state).drag_tab(pt.x, Instant::now()) {
-                    invalidate_bar(hwnd, &(*state).layout);
+                    invalidate_controls(hwnd, &*state);
                     return 0;
                 }
-                let hit = (*state).layout.hit(pt.x, pt.y);
+                let hit = (*state).control_at(pt);
                 if (*state).hover != hit {
                     (*state).hover = hit;
-                    invalidate_bar(hwnd, &(*state).layout);
+                    invalidate_controls(hwnd, &*state);
                 }
                 if hit.is_some() {
                     let mut track = TRACKMOUSEEVENT {
@@ -1321,7 +1434,7 @@ unsafe extern "system" fn window_proc(
             }
             WM_MOUSELEAVE | WM_NCMOUSELEAVE if !state.is_null() => {
                 if (*state).hover.take().is_some() {
-                    invalidate_bar(hwnd, &(*state).layout);
+                    invalidate_controls(hwnd, &*state);
                 }
                 DefWindowProcW(hwnd, message, wparam, lparam)
             }
@@ -1337,14 +1450,26 @@ unsafe extern "system" fn window_proc(
                     }
                     ScreenToClient(hwnd, &mut pt);
                 }
-                (*state).pressed = (*state).layout.hit(pt.x, pt.y);
+                (*state).pressed = (*state).control_at(pt);
+                if (*state).pressed == Some(Control::Find) {
+                    SetFocus((*state).edit);
+                    return 0;
+                }
+                if pt.y >= (*state).layout.height
+                    && (*state).search.is_some()
+                    && (*state).pressed.is_none()
+                {
+                    let _ = (*state).activate(Control::CloseFind);
+                    refresh(hwnd, state, true);
+                    return 0;
+                }
                 if let Some(Control::Tab(index)) = (*state).pressed {
                     (*state).begin_tab_drag(index, pt.x);
                 }
                 if (*state).pressed.is_some() {
                     (*state).hover = (*state).pressed;
                     SetCapture(hwnd);
-                    invalidate_bar(hwnd, &(*state).layout);
+                    invalidate_controls(hwnd, &*state);
                 } else if (*state).begin_gesture(pt) {
                     SetCapture(hwnd);
                 }
@@ -1358,7 +1483,7 @@ unsafe extern "system" fn window_proc(
                 (*state).drag_tab(pt.x, Instant::now());
                 (*state).finish_tab_drag();
                 let pressed = (*state).pressed.take();
-                let hit = (*state).layout.hit(pt.x, pt.y);
+                let hit = (*state).control_at(pt);
                 (*state).update_gesture(pt, true);
                 if GetCapture() == hwnd {
                     ReleaseCapture();
@@ -1372,7 +1497,7 @@ unsafe extern "system" fn window_proc(
                 (*state).finish_tab_drag();
                 (*state).pressed = None;
                 (*state).gesture = None;
-                invalidate_bar(hwnd, &(*state).layout);
+                invalidate_controls(hwnd, &*state);
                 0
             }
             _ => DefWindowProcW(hwnd, message, wparam, lparam),
@@ -1785,6 +1910,44 @@ mod tests {
     }
 
     #[test]
+    fn search_shortcut_reloads_from_settings_and_can_be_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let mut state = State::new(
+            &program,
+            &["/d".into(), "/q".into()],
+            96,
+            Some(dir.path().into()),
+        )
+        .unwrap();
+        let path = dir.path().join("settings.json");
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        let shifted = Modifiers {
+            shift: true,
+            ..ctrl
+        };
+        let check = |state: &mut State, plain, shift| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while (state.action(VK_F, ctrl), state.action(VK_F, shifted)) != (plain, shift) {
+                assert!(Instant::now() < deadline, "search shortcut did not reload");
+                state.tick();
+                assert!(state.error.is_none(), "{:?}", state.error);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        check(&mut state, Some(Action::Find), None);
+        std::fs::write(&path, r#"{"terminal":{"search_shortcut":"Ctrl+Shift+F"}}"#).unwrap();
+        check(&mut state, None, Some(Action::Find));
+        std::fs::write(&path, r#"{"terminal":{"search_shortcut":null}}"#).unwrap();
+        check(&mut state, None, None);
+        std::fs::write(&path, r#"{"terminal":{"font_size_px":14}}"#).unwrap();
+        check(&mut state, Some(Action::Find), None);
+    }
+
+    #[test]
     fn keymap_drives_tab_switching_and_reloads_in_open_tabs() {
         let dir = tempfile::tempdir().unwrap();
         let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
@@ -1838,9 +2001,9 @@ mod tests {
                 &state.tabs[if expected == 2 { 1 } else { 2 }].terminal
             ));
         }
-        assert_eq!(state.keymap.action(VK_LEFT, alt), Some(Action::WordLeft));
-        assert_eq!(state.keymap.action(VK_RIGHT, alt), Some(Action::WordRight));
-        assert_eq!(state.keymap.action(VK_LEFT, Modifiers::default()), None);
+        assert_eq!(state.action(VK_LEFT, alt), Some(Action::WordLeft));
+        assert_eq!(state.action(VK_RIGHT, alt), Some(Action::WordRight));
+        assert_eq!(state.action(VK_LEFT, Modifiers::default()), None);
 
         let wait_for = |state: &mut State, ready: &dyn Fn(&State) -> bool| {
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -1855,9 +2018,7 @@ mod tests {
         };
         std::fs::write(&path, r#"{"CONTROL+J":"next_tab", "alt+left":"word_left"}"#).unwrap();
         let j = u16::from(b'J');
-        wait_for(&mut state, &|s| {
-            s.keymap.action(j, ctrl) == Some(Action::NextTab)
-        });
+        wait_for(&mut state, &|s| s.action(j, ctrl) == Some(Action::NextTab));
         assert!(!state.shortcut(VK_RIGHT, ctrl, false, hwnd));
         assert!(!state.shortcut(VK_RIGHT, ctrl_shift, false, hwnd));
         assert!(state.shortcut(j, ctrl, false, hwnd));
@@ -1868,7 +2029,7 @@ mod tests {
         assert!(state.shortcut(j, ctrl, false, hwnd));
         assert_eq!(state.active, 1);
         std::fs::write(&path, "{}").unwrap();
-        wait_for(&mut state, &|s| s.keymap.action(j, ctrl).is_none());
+        wait_for(&mut state, &|s| s.action(j, ctrl).is_none());
         assert_eq!(state.tabs.len(), 3);
     }
 

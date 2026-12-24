@@ -117,9 +117,21 @@ Ctrl+Right. Drag the space beside the tabs to move the window.
 | Ctrl+Shift+C | Copy the highlighted text. With no selection, copy the visible screen. A small “Copied” message appears briefly in the bottom-right corner when the copy succeeds. |
 | Mouse wheel | Scroll three lines per notch at the prompt, in terminal history, or while dragging a selection. Otherwise, programs that request mouse input, including full-screen Codex, receive the wheel events. |
 | Shift+PageUp/PageDown | Browse up to 5,000 lines of terminal scrollback. Typing returns to the live screen. |
+| Ctrl+F | Search the active tab's screen and scrollback. Enter moves to an older match, Shift+Enter to a newer one, and Esc closes search. |
 | Resize window | Resize the grid and hosted console in every tab. |
 | `exit` | End the current shell and close its tab. |
 | Close window | End all sessions in the window. |
+
+Find opens in the bottom-left corner. Type or paste text to highlight matches, starting
+with the newest. The counter shows the current match and total, numbered
+from oldest to newest. Use the up and down arrows or Enter and Shift+Enter
+to cycle through results. Esc leaves the result in view. Typing at the prompt
+returns to live output.
+
+Search ignores case and treats the query as literal text. A match can span
+a line that wrapped at the window edge. A line break ends the match. On the
+alternate screen, Find searches the application screen. Search text stays
+in the terminal window and never enters shell history.
 
 The terminal renders a cell grid with cursor movement, erasing, scrolling,
 alternate screens, cursor visibility, ANSI/256/RGB colors, bold, italic,
@@ -174,9 +186,12 @@ and window open, preserving scrollback and tab positions.
 The dedicated terminal creates `%APPDATA%\winsh\keymap.json` beside
 `settings.json`. Each entry maps one key combination to an action. For
 example, change `"ctrl+right": "next_tab"` to `"ctrl+j": "next_tab"` and save.
-Ctrl+J will switch tabs immediately in open windows. Deleting a binding
-returns that combination to normal terminal input. An invalid edit keeps the
-last working bindings active. [Default keymap and supported actions](../crates/winsh-terminal/assets/keymap.json)
+Ctrl+J will switch tabs immediately in open windows. An invalid edit keeps the
+last working bindings active. [Default keymap](../crates/winsh-terminal/assets/keymap.json)
+
+Winsh checks `keymap.json` first, then `terminal.search_shortcut` in
+`settings.json`. Unbound keys go to the hosted program. You can add extra
+search bindings to the keymap with the `find` action.
 
 Applications can opt into the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
 Winsh supports disambiguating modified keys, reporting repeats and releases,
@@ -216,12 +231,17 @@ beside `winshrc`. Open windows apply saved changes automatically.
     "autosuggestions": true
   },
   "terminal": {
+    "search_shortcut": "ctrl+f",
     "font_family": "Cascadia Mono",
     "font_size_px": 14,
     "new_tab_directory": { "mode": "current" }
   }
 }
 ~~~
+
+Set `terminal.search_shortcut` to a key combination such as `"ctrl+shift+f"`
+to move search to another shortcut, or to `null` to disable the default
+binding. Omitting the setting uses Ctrl+F.
 
 Set `shell.autosuggestions` to `false` to disable the gray command
 previews. Winsh reads this setting at each new prompt. It defaults to `true`.

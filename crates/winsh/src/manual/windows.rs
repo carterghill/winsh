@@ -26,18 +26,23 @@ pub(super) const PAGES: &[Page] = &[
          last valid terminal settings in effect.\n\n\
          In the shell section, set autosuggestions to false to hide gray command\n\
          previews at the next prompt. In the terminal section, set font_family\n\
-         and font_size_px to change the font. Set new_tab_directory.mode to\n\
-         current, home or custom. For custom, include an absolute path in the\n\
-         same object. See man winshrc for aliases and the welcome message.",
-        "notepad.exe \"$APPDATA/winsh/settings.json\"\n\n    {\n        \"shell\": { \"autosuggestions\": false },\n        \"terminal\": {\n            \"font_size_px\": 16,\n            \"new_tab_directory\": { \"mode\": \"home\" }\n        }\n    }",
+         and font_size_px to change the font. Set search_shortcut to a key\n\
+         combination (default \"ctrl+f\") or null to disable the default binding.\n\
+         Set new_tab_directory.mode to current, home or custom. For custom,\n\
+         include an absolute path in the same object. See man winshrc for\n\
+         aliases and the welcome message.",
+        "notepad.exe \"$APPDATA/winsh/settings.json\"\n\n    {\n        \"shell\": { \"autosuggestions\": false },\n        \"terminal\": {\n            \"search_shortcut\": \"ctrl+f\",\n            \"font_size_px\": 16,\n            \"new_tab_directory\": { \"mode\": \"home\" }\n        }\n    }",
     ),
     page(
         &["terminal"],
-        "Customize tab shortcuts, clipboard and terminal settings",
+        "Search scrollback and customize terminal shortcuts and settings",
         "In winsh-terminal, Ctrl+T opens a tab. Ctrl+Left and Ctrl+Right switch tabs.\n\
          Ctrl+Shift+C copies the selection or visible screen. Ctrl+Shift+V pastes.\n\
-         Edit keymap.json for shortcuts and settings.json for appearance and shell\n\
-         autosuggestions. Both files live in %APPDATA%\\winsh. See man settings.json.",
+         Ctrl+F searches this tab's screen and scrollback. Enter finds an older\n\
+         match, Shift+Enter a newer one. Esc closes search. Change the shortcut\n\
+         with terminal.search_shortcut in settings.json. Explicit bindings in\n\
+         keymap.json take priority. Both files live in %APPDATA%\\winsh.\n\
+         See man settings.json for appearance and shell autosuggestions.",
         "cat \"$APPDATA/winsh/keymap.json\"",
     ),
     page(

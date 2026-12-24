@@ -1,7 +1,12 @@
-use super::settings::Config;
+use super::settings::{Config, ConfigFile};
 use crate::input::Modifiers;
 use serde::Deserialize;
-use std::{collections::HashMap, io};
+use std::{
+    collections::HashMap,
+    fs,
+    io::{self, Write},
+    path::PathBuf,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -13,6 +18,7 @@ pub(super) enum Action {
     MoveTabRight,
     NewTab,
     CloseTab,
+    Find,
     WordLeft,
     WordRight,
     Copy,
@@ -23,7 +29,7 @@ pub(super) enum Action {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(try_from = "String")]
-struct Chord {
+pub(super) struct Chord {
     code: u16,
     modifiers: Modifiers,
 }
@@ -83,8 +89,28 @@ impl TryFrom<String> for Chord {
 pub(super) struct Keymap(HashMap<Chord, Action>);
 
 impl Keymap {
-    pub fn action(&self, code: u16, modifiers: Modifiers) -> Option<Action> {
-        self.0.get(&Chord { code, modifiers }).copied()
+    pub fn open(path: PathBuf) -> ConfigFile<Self> {
+        // Remove the old dev binding only from an untouched starter file.
+        let previous = Self::STARTER.replace(
+            "  \"ctrl+shift+c\"",
+            "\n  \"ctrl+shift+f\": \"find\",\n  \"ctrl+shift+c\"",
+        );
+        if fs::read(&path).is_ok_and(|bytes| bytes == previous.as_bytes())
+            && let Ok(mut temp) = tempfile::NamedTempFile::new_in(path.parent().unwrap())
+            && temp.write_all(Self::STARTER.as_bytes()).is_ok()
+        {
+            let _ = temp.persist(&path);
+        }
+        ConfigFile::open(path)
+    }
+
+    pub fn action(&self, code: u16, modifiers: Modifiers, search: Option<Chord>) -> Option<Action> {
+        let chord = Chord { code, modifiers };
+        // An existing keymap binding for this key always takes priority.
+        self.0
+            .get(&chord)
+            .copied()
+            .or_else(|| (search == Some(chord)).then_some(Action::Find))
     }
 }
 
@@ -99,5 +125,39 @@ impl Config for Keymap {
 impl Default for Keymap {
     fn default() -> Self {
         Self::parse(Self::STARTER).expect("the bundled keymap must be valid")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_unmodified_dev_keymap_loses_the_old_find_binding() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keymap.json");
+        let chord = Modifiers {
+            control: true,
+            shift: true,
+            alt: false,
+        };
+        let open = || Keymap::open(path.clone()).current.unwrap();
+        let previous = Keymap::STARTER.replace(
+            "  \"ctrl+shift+c\":",
+            "\n  \"ctrl+shift+f\": \"find\",\n  \"ctrl+shift+c\":",
+        );
+        fs::write(&path, previous).unwrap();
+        assert_eq!(open().action(VK_F, chord, None), None);
+        assert_eq!(fs::read_to_string(&path).unwrap(), Keymap::STARTER);
+        let custom = r#"{"ctrl+shift+f":"copy","ctrl+shift+g":"find"}"#;
+        fs::write(&path, custom).unwrap();
+        let map = open();
+        let search = Some(Chord {
+            code: VK_F,
+            modifiers: chord,
+        });
+        assert_eq!(map.action(VK_F, chord, search), Some(Action::Copy));
+        assert_eq!(map.action(VK_G, chord, search), Some(Action::Find));
+        assert_eq!(fs::read_to_string(&path).unwrap(), custom);
     }
 }

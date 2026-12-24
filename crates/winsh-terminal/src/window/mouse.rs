@@ -71,6 +71,10 @@ impl State {
         }
 
         let mut terminal = self.current().terminal.lock().unwrap();
+        if self.search.is_some() {
+            terminal.scroll(ticks * LINES_PER_NOTCH);
+            return;
+        }
         let hit = self.grid_hit(terminal.screen(), pt);
         let bytes = wheel_input(&mut terminal, hit, ticks, modifiers);
         drop(terminal);

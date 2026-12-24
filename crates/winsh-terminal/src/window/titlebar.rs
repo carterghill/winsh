@@ -18,6 +18,10 @@ pub(super) enum Control {
     New,
     Previous,
     Next,
+    Find,
+    Older,
+    Newer,
+    CloseFind,
     Minimize,
     Maximize,
     CloseWindow,
@@ -443,6 +447,9 @@ impl Layout {
                     Control::New => "\u{e710}",
                     Control::Previous => "\u{e76b}",
                     Control::Next => "\u{e76c}",
+                    Control::Find | Control::Older | Control::Newer | Control::CloseFind => {
+                        continue;
+                    }
                     Control::Minimize => "\u{e921}",
                     Control::Maximize if state.maximized => "\u{e923}",
                     Control::Maximize => "\u{e922}",
@@ -482,7 +489,9 @@ pub(super) fn draw_text(
     color: u32,
     flags: DRAW_TEXT_FORMAT,
 ) {
-    if r.right <= r.left {
+    // DrawTextW can read the first UTF-16 unit even with an explicit count
+    // of zero. An empty Vec has no readable first unit.
+    if text.is_empty() || r.right <= r.left || r.bottom <= r.top {
         return;
     }
     let units: Vec<_> = text.encode_utf16().collect();

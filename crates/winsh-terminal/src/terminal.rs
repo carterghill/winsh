@@ -15,6 +15,7 @@ pub struct Terminal {
     pub(crate) graphics: graphics::Graphics,
     parser: Parser<Responses>,
     dirty: bool,
+    content_revision: u64,
     selection: Option<Selection>,
     view_revision: u64,
 }
@@ -159,6 +160,7 @@ impl Terminal {
                 Responses::default(),
             ),
             dirty: true,
+            content_revision: 0,
             selection: None,
             view_revision: 0,
         }
@@ -189,6 +191,7 @@ impl Terminal {
             self.change_view();
         }
         self.dirty = true;
+        self.content_revision = self.content_revision.wrapping_add(1);
         std::mem::take(&mut self.parser.callbacks_mut().bytes)
     }
 
@@ -216,11 +219,43 @@ impl Terminal {
     }
 
     pub fn resize(&mut self, rows: u16, columns: u16) {
+        self.content_revision = self.content_revision.wrapping_add(1);
         self.change_view();
         self.parser
             .screen_mut()
             .set_size(rows.max(1), columns.max(1));
         self.dirty = true;
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn content_revision(&self) -> u64 {
+        self.content_revision
+    }
+
+    /// Walk history followed by the live screen, visiting each physical row
+    /// once. vt100 exposes only a viewport, including a partial final page.
+    #[cfg(windows)]
+    pub(crate) fn search_rows(&mut self, mut visit: impl FnMut(&str, bool)) {
+        let screen = self.parser.screen_mut();
+        let (height, width) = screen.size();
+        let saved = screen.scrollback();
+        screen.set_scrollback(SCROLLBACK_LINES);
+        loop {
+            let offset = screen.scrollback();
+            let count = if offset == 0 {
+                height as usize
+            } else {
+                offset.min(height as usize)
+            };
+            for (row, text) in screen.rows(0, width).take(count).enumerate() {
+                visit(&text, screen.row_wrapped(row as u16));
+            }
+            if offset == 0 {
+                break;
+            }
+            screen.set_scrollback(offset - count);
+        }
+        screen.set_scrollback(saved);
     }
 
     pub fn scroll(&mut self, lines: i32) {

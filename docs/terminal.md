@@ -131,8 +131,10 @@ basic device/status/cursor queries are supported.
 When copying several rows from a terminal app such as Codex, Winsh looks for
 spaces used to fill the right edge of the screen. On the alternate screen or
 when multiple rows have this padding, it treats two or more spaces at the
-right edge as a line break. It keeps leading indentation, blank lines, and
-ordinary wraps that split a word. A terminal selection only contains displayed
+right edge as a line break. Some editors redraw each row separately, losing
+the terminal's wrap information. On the alternate screen, Winsh treats a
+single space between words at the screen edge as a likely wrap. An intentional
+line break there can also be joined. A terminal selection only contains displayed
 text. For the original Markdown, use the [Codex CLI copy command](https://developers.openai.com/codex/cli/slash-commands/)
 with `/copy`.
 

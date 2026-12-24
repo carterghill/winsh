@@ -910,16 +910,19 @@ fn winsh_shift_enter_edits_a_second_line_before_execution() {
 #[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_tab_completes_at_the_prompt() {
+    let work = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::write(work.path().join("session notes.txt"), "").unwrap();
     let harness = Harness::shell(Path::new(""));
-    // Remove host-dependent command matches and change the logical cwd.
-    harness.enter("export PATH=''; cd src");
-    harness.wait_for(r"winsh-terminal\src $");
+    // Keep both command and filename candidates independent of the host and checkout.
+    let dir = work.path().display().to_string().replace('\'', "'\\''");
+    harness.enter(&format!("export PATH=''; cd '{dir}' && echo cwd-ready"));
+    harness.wait_for("\ncwd-ready");
     harness.enter("pri\t'%s\\n' command-completed");
     harness.wait_for("\ncommand-completed");
     harness.enter("echo input-prefix | gre\tinput");
     harness.wait_for("\ninput-prefix");
     harness.enter("echo 'sess\t");
-    harness.wait_for("\nsession.rs");
+    harness.wait_for("\nsession notes.txt");
     harness.enter("complete_one() { echo first-result; }; complete_two() { echo second-result; }");
     harness.session.write(b"comple\t\t".to_vec()).unwrap();
     harness.wait_for("\ncomplete_one");
@@ -954,7 +957,10 @@ fn winsh_previews_and_accepts_the_latest_matching_history_entry() {
             && screen
                 .cell(row, col)
                 .is_some_and(|cell| cell.fgcolor() == vt100::Color::Idx(8))
-            && screen.contents_between(row, col, row, screen.size().1) == "-latest"
+            && screen
+                .contents_between(row, col, row, screen.size().1)
+                .trim_end_matches(' ')
+                == "-latest"
     });
     h.enter("\x1b[C!");
     h.wait_for("\ncafé-latest!");
@@ -983,7 +989,10 @@ fn winsh_reloads_the_autosuggestions_setting_at_the_next_prompt() {
     h.wait_for("\ncolorful");
     h.session.write(b"echo col".to_vec()).unwrap();
     h.wait_for_screen("typed prefix without suggestion", |screen| {
-        screen.contents().ends_with("$ echo col")
+        screen
+            .contents()
+            .trim_end_matches(' ')
+            .ends_with("$ echo col")
     });
     std::fs::write(settings, r#"{"shell":{"autosuggestions":true}}"#).unwrap();
     h.enter("\x1b[C!");
@@ -1094,7 +1103,7 @@ fn fixture() {
             "quit" => break,
             "size" => print_size(),
             "spawn-detached" => {
-                let child = Command::new(env::current_exe().unwrap())
+                let mut child = Command::new(env::current_exe().unwrap())
                     .args(["--ignored", "--exact", "descendant_fixture", "--nocapture"])
                     .creation_flags(CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS)
                     .stdin(Stdio::null())
@@ -1103,6 +1112,8 @@ fn fixture() {
                     .spawn()
                     .unwrap();
                 println!("DETACHED={} DETACHED-READY", child.id());
+                io::stdout().flush().unwrap();
+                let _ = child.wait();
             }
             "spawn" => {
                 let mut child = Command::new(env::current_exe().unwrap())

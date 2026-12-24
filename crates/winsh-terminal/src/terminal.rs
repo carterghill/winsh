@@ -27,6 +27,24 @@ struct Selection {
 }
 
 impl Selection {
+    // Editors can redraw wrapped rows with absolute cursor moves. On the
+    // alternate screen, infer a wrap when a single inter-word space falls
+    // on either side of the edge. Keep blank rows and indentation separate.
+    fn editor_word_wrap(screen: &Screen, row: u16) -> bool {
+        let cols = screen.size().1;
+        if !screen.alternate_screen() || cols < 2 {
+            return false;
+        }
+        let space = |r, c| screen.cell(r, c).is_some_and(|cell| cell.contents() == " ");
+        let text = |r, c| {
+            screen.cell(r, c).is_some_and(|cell| {
+                cell.is_wide_continuation() || (cell.has_contents() && cell.contents() != " ")
+            })
+        };
+        (space(row, cols - 1) && text(row, cols - 2) && text(row + 1, 0))
+            || (space(row + 1, 0) && text(row, cols - 1) && text(row + 1, 1))
+    }
+
     fn append_rows(
         text: &mut String,
         screen: &Screen,
@@ -72,7 +90,9 @@ impl Selection {
                 }
             }
             text.push_str(&line);
-            if (row < bottom || continues) && (padding || !screen.row_wrapped(row)) {
+            if (row < bottom || continues)
+                && (padding || (!screen.row_wrapped(row) && !Self::editor_word_wrap(screen, row)))
+            {
                 text.push('\n');
             }
         }

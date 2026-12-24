@@ -167,6 +167,25 @@ fn copying_keeps_real_wraps_and_internal_spaces() {
 }
 
 #[test]
+fn copying_redrawn_editor_rows_preserves_word_spacing_and_paragraphs() {
+    // Vim repaints with absolute cursor moves, leaving no VT soft-wrap flag.
+    let mut t = Terminal::new(7, 8);
+    t.process(b"\x1b[?1049hone word\x1b[2;1H or two \x1b[3;1Hmore");
+    t.process(b"\x1b[4;1H  detail\x1b[6;1Hnew line\x1b[7;1H  indent");
+    assert!(!t.screen().row_wrapped(0));
+    assert_eq!(
+        t.copy_contents(),
+        "one word or two more\n  detail\n\nnew line\n  indent"
+    );
+    t.select((2, 2), (0, 4));
+    assert_eq!(t.copy_contents(), "word or two mo");
+
+    // In ordinary shell output, explicit newlines still separate full rows.
+    t.process(b"\x1b[?1049lone word\r\n or two \r\nmore");
+    assert_eq!(t.copy_contents(), "one word\n or two \nmore");
+}
+
+#[test]
 fn terminal_answers_queries_and_sanitizes_window_titles() {
     let mut terminal = Terminal::new(24, 80);
     let response = terminal.process(b"\x1b[3;7H\x1b[6n\x1b[5n\x1b[c\x1b[18t");

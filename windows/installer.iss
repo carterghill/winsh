@@ -6,6 +6,13 @@ ArchitecturesAllowed={#InnoArch}
 DefaultDirName={localappdata}\Programs\winsh
 PrivilegesRequired=lowest
 ChangesEnvironment=yes
+#ifdef IntegrationOnly
+; Append the new uninstall code to the existing installation. The live
+; updater already replaced both executables, which may be in use.
+UninstallLogMode=append
+CloseApplications=no
+RestartApplications=no
+#endif
 DisableProgramGroupPage=yes
 OutputDir=..\dist
 OutputBaseFilename=winsh-{#AppVersion}-{#AppArch}-setup
@@ -15,8 +22,10 @@ Compression=lzma2
 SolidCompression=yes
 
 [Files]
+#ifndef IntegrationOnly
 Source: "..\target\{#RustTarget}\release\winsh.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\{#RustTarget}\release\winsh-terminal.exe"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 Source: "..\crates\winsh\src\utilities\ls\LICENSE-eza.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\crates\winsh-terminal\assets\LICENSE-Nerd-Fonts.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "conpty\LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "LICENSE-ConPTY.txt"; Flags: ignoreversion
@@ -24,11 +33,33 @@ Source: "conpty\LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "LICENSE-ConP
 [Icons]
 Name: "{userprograms}\winsh"; Filename: "{app}\winsh-terminal.exe"; WorkingDir: "{%USERPROFILE}"
 
+[UninstallDelete]
+; Mapped executables can survive the updater's immediate cleanup.
+Type: files; Name: "{app}\.winsh-previous\shell-*.old"
+Type: files; Name: "{app}\.winsh-previous\terminal-*.old"
+Type: dirifempty; Name: "{app}\.winsh-previous"
+
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   EnvironmentKey = 'Environment';
   InstallKey = 'Software\winsh';
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\winsh.terminal_is1';
+
+#ifdef IntegrationOnly
+{ Never turn a portable copy into a registered installation. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Folder: String;
+begin
+  Result := '';
+  if not RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', Folder) or
+     (CompareText(RemoveBackslashUnlessRoot(Folder), ExpandConstant('{app}')) <> 0) or
+     not FileExists(ExpandConstant('{app}\winsh.exe')) or
+     not FileExists(ExpandConstant('{app}\winsh-terminal.exe')) then
+    Result := 'Cannot refresh an unregistered Winsh installation.';
+end;
+#endif
 
 function ExpandEnvironmentStrings(Source, Buffer: String; Size: Cardinal): Cardinal;
   external 'ExpandEnvironmentStringsW@kernel32.dll stdcall';
@@ -126,9 +157,11 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Value, Launcher, Legacy: String;
+  PathReady: Boolean;
 begin
   if CurStep <> ssPostInstall then exit;
-  if not AddToPath(ExpandConstant('{app}')) then
+  PathReady := AddToPath(ExpandConstant('{app}'));
+  if not PathReady then
     SuppressibleMsgBox(ExpandConstant('Could not add {app} to your PATH. You can still open winsh from the Start menu.'),
       mbError, MB_OK, IDOK);
   Launcher := ExpandConstant('{app}\winsh-terminal.exe');
@@ -137,8 +170,13 @@ begin
   else
     Legacy := '\\?\' + Launcher;
   if RegQueryStringValue(HKCU, RunKey, 'WinshStartup', Value) and
-     (CompareText(Value, '"' + Legacy + '" --startup') = 0) then
-    RegWriteStringValue(HKCU, RunKey, 'WinshStartup', '"' + Launcher + '" --startup');
+     (CompareText(Value, '"' + Legacy + '" --startup') = 0) then begin
+    if not RegWriteStringValue(HKCU, RunKey, 'WinshStartup', '"' + Launcher + '" --startup') then exit;
+  end;
+#ifdef SetupRevision
+  if PathReady then
+    RegWriteStringValue(HKCU, UninstallKey, 'WinshSetupRevision', '{#SetupRevision}');
+#endif
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

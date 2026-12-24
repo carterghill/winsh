@@ -25,9 +25,9 @@ winsh --version
 winsh
 ~~~
 
-If you installed an older version without PATH support, run the new installer
-once. The in-place `update` command only replaces the executables. Uninstalling
-removes the PATH entry if Setup added it.
+If you installed 0.1.5, run `update` in Winsh. The new shell adds PATH support
+and refreshes the uninstaller automatically. Uninstalling removes the PATH
+entry if Setup added it. Portable copies leave your PATH alone.
 
 ## Run from source
 
@@ -258,6 +258,11 @@ The build writes `dist/winsh-<version>-amd64-setup.exe` and
 `dist/winsh-<version>-arm64-setup.exe` using the Cargo workspace version.
 Each installer places the matching shell and terminal executables in
 `%LOCALAPPDATA%\Programs\winsh` by default and adds a winsh Start menu shortcut.
+The packaging script also embeds a smaller build of the same installer in
+`winsh.exe` for [in-place updates](docs/shell.md#updating-winsh). It omits the
+two executables so Setup can refresh Windows integration while both are running.
+The build uses the SHA-256 hash of `windows/installer.iss` as the installer
+revision. Changes to that file trigger a refresh on the next upgrade.
 
 To publish a GitHub release, start with a clean working tree on `main`.
 While the repository's default branch is `master` and `main` does not exist,

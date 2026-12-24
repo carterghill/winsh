@@ -185,6 +185,12 @@ fn run() -> io::Result<i32> {
         Mode::Input => {
             if interactive {
                 shell.enable_interactive_jobs();
+                #[cfg(winsh_setup)]
+                if let Err(error) = shell.refresh_installation() {
+                    eprintln!(
+                        "winsh: Windows integration update failed: {error}. Will retry on next launch."
+                    );
+                }
                 if reply.is_none()
                     && let Outcome::Exit(status) = shell.load_interactive_profile(&mut streams)?
                 {

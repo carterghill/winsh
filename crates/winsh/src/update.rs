@@ -18,6 +18,9 @@ use windows_sys::Win32::{
 
 use crate::ShellIo;
 
+#[cfg(any(winsh_setup, test))]
+mod integration;
+
 const RELEASES: &str = "https://api.github.com/repos/carterghill/winsh/releases?per_page=100";
 const DOWNLOAD: &str = "https://github.com/carterghill/winsh/releases/download";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -156,21 +159,9 @@ fn check(
         ));
     }
     let dir = exe.parent().unwrap();
-    let _lock = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .share_mode(0)
-        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
-        .open(dir.join(".winsh-update.lock"))
-        .map_err(|e| io::Error::other(format!("cannot lock installation for update: {e}")))?;
+    let _lock = lock_installation(dir)?;
     // A different tab may already have upgraded this installation.
-    let installed = Command::new(&exe).arg("--version").output()?;
-    let installed = std::str::from_utf8(&installed.stdout)
-        .ok()
-        .and_then(|s| s.trim().strip_prefix("winsh "))
-        .and_then(|s| Version::parse(s).ok())
-        .filter(|_| installed.status.success())
-        .ok_or_else(|| io::Error::other("cannot determine installed winsh version"))?;
+    let installed = installed_version(&exe)?;
     if version.cmp_precedence(&installed).is_gt() {
         let stage = tempfile::Builder::new().prefix(".winsh-").tempdir_in(dir)?;
         for (asset, name) in [
@@ -201,6 +192,31 @@ fn check(
         ))?;
     }
     Ok(0)
+}
+
+fn lock_installation(dir: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .open(dir.join(".winsh-update.lock"))
+        .map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("cannot lock installation for update: {e}"),
+            )
+        })
+}
+
+fn installed_version(exe: &Path) -> io::Result<Version> {
+    let installed = Command::new(exe).arg("--version").output()?;
+    std::str::from_utf8(&installed.stdout)
+        .ok()
+        .and_then(|s| s.trim().strip_prefix("winsh "))
+        .and_then(|s| Version::parse(s).ok())
+        .filter(|_| installed.status.success())
+        .ok_or_else(|| io::Error::other("cannot determine installed winsh version"))
 }
 
 fn verify(asset: &Asset, bytes: &[u8]) -> io::Result<()> {

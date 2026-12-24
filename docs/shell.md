@@ -112,8 +112,8 @@ passed through `-c` are preserved as supplied.
 
 Run `update` in a Windows winsh prompt. It checks the 100 most recent
 [GitHub releases](https://github.com/carterghill/winsh/releases) using
-Windows' `curl.exe` and installs the newest stable version without opening
-Setup or asking for confirmation. Winsh downloads the shell and terminal
+Windows' `curl.exe` and installs the newest stable version without asking
+for confirmation. Winsh downloads the shell and terminal
 for its build architecture (AMD64 or ARM64), checks both sizes and SHA-256
 digests against GitHub's release metadata, then replaces the executables
 beside each other in the current installation. The directory must be writable.
@@ -125,8 +125,17 @@ shell until the job list is empty. Use `wait` to collect finished jobs.
 Other tabs keep running undisturbed. New tabs use the new shell immediately.
 The terminal interface updates when you next open a window.
 
-Versions that still launch Setup need one final installer upgrade to get
-the in-place updater.
+For copies installed with Setup, the new shell checks whether the installer
+has changed. If needed, it silently refreshes the uninstaller, PATH, shortcut
+and license files using Setup embedded in the verified shell. This works
+when updating from 0.1.5 and requires no separate download. It leaves open
+tabs running and never enables sign-in scripts. Open a new PowerShell window
+from Start to pick up a newly added PATH entry.
+
+If the tab closes before switching shells, the next interactive launch
+performs the check. If Setup fails, Winsh reports the problem, keeps the
+updated shell usable and retries on the next interactive launch. Portable
+copies and development builds skip this step.
 
 Redirecting input or output makes `update` check only. The command returns
 0 on a successful check or installation. A failed check, download,

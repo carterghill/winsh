@@ -16,21 +16,34 @@ if (-not $compiler) {
 $metadata = cargo metadata --locked --no-deps --format-version 1
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $shell = ($metadata | ConvertFrom-Json).packages | Where-Object name -eq 'winsh'
+# Ordinary version bumps leave this unchanged. The same installer script
+# supplies the full installer and the executable-free copy carried by winsh.
+$revision = (Get-FileHash -Algorithm SHA256 -LiteralPath 'windows\installer.iss').Hash
 $targets = @(
     @{ Name = 'amd64'; Triple = 'x86_64-pc-windows-msvc'; InnoArch = 'x64os' }
     @{ Name = 'arm64'; Triple = 'aarch64-pc-windows-msvc'; InnoArch = 'arm64' }
 )
 foreach ($target in $targets) {
     Write-Host "Building winsh for $($target.Name)"
-    cargo build --locked --workspace --bins --release --target $target.Triple --target-dir target
+    $defines = @("/DAppVersion=$($shell.version)", "/DAppArch=$($target.Name)",
+        "/DRustTarget=$($target.Triple)", "/DInnoArch=$($target.InnoArch)", "/DSetupRevision=$revision")
+    $out = New-Item -ItemType Directory -Force -Path "target\$($target.Triple)\setup"
+    & $compiler @defines /DIntegrationOnly "/O$($out.FullName)" /Frefresh 'windows\installer.iss'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    try {
+        $env:WINSH_SETUP_REFRESH = Join-Path $out.FullName 'refresh.exe'
+        $env:WINSH_SETUP_REVISION = $revision
+        cargo build --locked --workspace --bins --release --target $target.Triple --target-dir target
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } finally {
+        Remove-Item Env:WINSH_SETUP_REFRESH, Env:WINSH_SETUP_REVISION
+    }
 
     New-Item -ItemType Directory -Force -Path dist | Out-Null
     foreach ($program in 'winsh', 'winsh-terminal') {
         Copy-Item -LiteralPath "target\$($target.Triple)\release\$program.exe" `
             -Destination "dist\$program-$($shell.version)-$($target.Name).exe" -Force
     }
-    & $compiler "/DAppVersion=$($shell.version)" "/DAppArch=$($target.Name)" `
-        "/DRustTarget=$($target.Triple)" "/DInnoArch=$($target.InnoArch)" 'windows\installer.iss'
+    & $compiler @defines 'windows\installer.iss'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

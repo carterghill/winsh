@@ -45,7 +45,8 @@ pub(super) const PAGES: &[Page] = &[
         "Install the latest stable winsh release",
         "update\n\
          Checks GitHub and installs a newer release without confirmation. The shell\n\
-         and terminal installation must be writable. Open tabs stay open. This tab\n\
+         and terminal installation must be writable. Installed copies silently\n\
+         refresh Windows integration when Setup changes. Open tabs stay open. This tab\n\
          switches at a prompt once jobs are cleared. See man version.",
         "version\n    update",
     ),

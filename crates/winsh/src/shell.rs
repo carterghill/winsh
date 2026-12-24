@@ -138,6 +138,12 @@ impl Shell {
             last_status: 0,
         };
         shell.set_env("PWD", shell.cwd.clone().into_os_string());
+        #[cfg(windows)]
+        if shell.env("HOME").is_none()
+            && let Some(profile) = shell.env("USERPROFILE")
+        {
+            shell.set_env("HOME", profile.to_owned());
+        }
         // A new shell starts with the standard separators, even if its
         // parent exported a custom IFS. Scripts can save and restore $IFS.
         shell.set_var("IFS", crate::ifs::DEFAULT.into());

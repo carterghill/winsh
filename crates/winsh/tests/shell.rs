@@ -814,17 +814,39 @@ fn missing_home_and_previous_directory_report_failures() {
 
 #[cfg(windows)]
 #[test]
-fn windows_home_fallback_and_environment_case_are_respected() {
+fn windows_initializes_and_exports_home_from_userprofile() {
     let mut f = Fixture::new();
-    let home = f.root.0.join("home");
+    let home = f.root.0.join("home with spaces");
     fs::create_dir(&home).unwrap();
     f.shell = Shell::with_environment(
         f.root.0.clone(),
         [(OsString::from("UserProfile"), home.clone().into_os_string())],
     )
     .unwrap();
+    assert_eq!(
+        f.run(r#"set -u; printf '<%s>' "$HOME" "$env:HOME" ~"#)
+            .status(),
+        0
+    );
+    assert_eq!(f.out(), format!("<{}>", home.display()).repeat(3));
     assert_eq!(f.run("cd").status(), 0);
     assert_eq!(f.shell.cwd(), home);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_preserves_an_inherited_home() {
+    let mut f = Fixture::new();
+    f.shell = Shell::with_environment(
+        f.root.0.clone(),
+        [
+            ("USERPROFILE".into(), r"C:\Users\profile".into()),
+            ("Home".into(), r"D:\custom home".into()),
+        ],
+    )
+    .unwrap();
+    assert_eq!(f.run(r#"printf '%s' "$HOME""#).status(), 0);
+    assert_eq!(f.out(), r"D:\custom home");
 }
 
 #[test]

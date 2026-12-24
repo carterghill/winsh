@@ -77,6 +77,9 @@ Use double quotes for paths that contain backslashes and expand variables.
 Single quotes keep the dollar sign literal. To expand a shell variable named
 `env` followed by a literal colon and text, write `${env}:text`.
 
+On Windows, winsh sets and exports `HOME` from `USERPROFILE` at startup
+if `HOME` is unset. An inherited `HOME` takes precedence.
+
 PowerShell-style scalar assignments also work, with optional spaces around
 `=` or `+=`. They set the same shell variables as Bash-style `name=value`.
 

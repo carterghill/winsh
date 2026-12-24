@@ -31,11 +31,16 @@ entry if Setup added it. Portable copies leave your PATH alone.
 
 ## Run from source
 
-For development on Windows, start the watched terminal from PowerShell at the repo root.
+For development on Windows, install [Rust via rustup](https://rustup.rs/) with
+the MSVC toolchain. From PowerShell at the repo root, run setup once, then
+start the watched terminal.
 
 ~~~powershell
+.\setup.cmd
 .\dev.cmd
 ~~~
+
+For subsequent sessions, just run `.\dev.cmd`.
 
 Save a Rust source file to rebuild the shell and terminal. PowerShell shows
 Cargo's progress and errors. When the binaries change, the watcher opens a fresh
@@ -69,6 +74,10 @@ Use `man [COMMAND]` to read about a command or topic.
 Try `man prompt` to decode the Git indicators, `man winshrc` to save your
 settings, or `man -k volume` to find Windows storage commands. Press Tab
 after `man` and a space to complete a topic. [Using the manual](docs/shell.md#using-the-manual)
+
+To see what a shortcut runs, try `alias ls`. Use `type -a ls` to see
+the shortcut and the commands it hides. Use `which git` to find the
+external program on PATH. [Looking up a command](docs/shell.md#looking-up-a-command)
 
 Use forward slashes in paths, or single-quote Windows paths containing
 backslashes: `cd 'C:\Program Files'`. Native programs on PATH run by name;
@@ -210,14 +219,20 @@ cargo run --example parse -- 'echo "hello world" one\ two'
 
 ## Development
 
-On Windows, install Rust through [rustup](https://rustup.rs/) with the MSVC host
-toolchain, plus the Visual Studio C++ build tools and Windows SDK needed for
-linking. See the [Rust installation guide](https://www.rust-lang.org/tools/install).
+Rust's Windows MSVC toolchain uses Microsoft's linker and Windows SDK libraries.
+The SDK also provides the resource compiler for the executable icons and version
+information. The Visual Studio IDE is optional.
 
-The `dev.cmd` and `compile.cmd` launchers initialize the Visual Studio C++ build
-environment and put its linker before tools from MSYS2 or Git on `PATH`.
-If the tools are missing or the installation is incomplete, use Visual Studio
-Installer to install or repair the **Desktop development with C++** workload.
+Run `.\setup.cmd` to check the native x64 or ARM64 tools. If they are missing,
+the script uses WinGet to install Visual Studio Build Tools 2022 with the
+[C++ tools and Windows SDK](https://learn.microsoft.com/en-us/visualstudio/install/workload-component-id-vs-build-tools?view=vs-2022).
+For an existing Build Tools 2022 installation, it uses Visual Studio Installer
+to add the components. Windows may ask for administrator permission. Setup
+leaves a working installation alone.
+
+The `dev.cmd` and `compile.cmd` launchers initialize the build environment
+for that process and put the MSVC linker before tools from MSYS2 or Git on
+`PATH`. Neither launcher installs packages.
 
 The development toolchain follows **stable**, with `rustfmt`, Clippy, and
 `rust-src` for editor analysis. Rustup selects it from `rust-toolchain.toml`; it

@@ -158,17 +158,49 @@ pub(crate) fn command_path(shell: &Shell, program: &OsStr) -> io::Result<PathBuf
     }
     let path = Path::new(program);
     let lookup = |absolute: &Path, spelling: &Path| {
-        let found = candidate(absolute)?;
-        Ok(match found.file_name() {
-            Some(name) if Some(name) != spelling.file_name() => spelling.with_file_name(name),
-            _ => spelling.to_owned(),
-        })
+        for path in candidates(absolute) {
+            match executable_file(&path) {
+                Ok(()) => return Ok(command_spelling(spelling, &path)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::ErrorKind::NotFound.into())
     };
     if explicit_path(path) {
         return lookup(&platform::absolute(&shell.cwd, path)?, path);
     }
 
     search_path(shell, program, lookup)
+}
+
+fn command_spelling(spelling: &Path, found: &Path) -> PathBuf {
+    match found.file_name() {
+        Some(name) if Some(name) != spelling.file_name() => spelling.with_file_name(name),
+        _ => spelling.to_owned(),
+    }
+}
+
+/// Enumerate shadowed launchers as well as the first executable in each directory.
+pub(crate) fn all_command_paths(shell: &Shell, program: &OsStr) -> Vec<PathBuf> {
+    let mut matches = Vec::new();
+    let mut check = |spelling: &Path| {
+        if let Ok(absolute) = platform::absolute(shell.cwd(), spelling) {
+            for path in candidates(&absolute) {
+                if executable_file(&path).is_ok() {
+                    matches.push(command_spelling(spelling, &path));
+                }
+            }
+        }
+    };
+    if explicit_path(Path::new(program)) {
+        check(Path::new(program));
+    } else if !program.is_empty() {
+        for spelling in path_entries(shell, program) {
+            check(&spelling);
+        }
+    }
+    matches
 }
 
 fn explicit_path(path: &Path) -> bool {
@@ -178,25 +210,32 @@ fn explicit_path(path: &Path) -> bool {
         || program.as_encoded_bytes().contains(&b'/')
         || (cfg!(windows) && program.as_encoded_bytes().contains(&b'\\'))
 }
+fn path_entries<'a>(shell: &'a Shell, program: &'a OsStr) -> impl Iterator<Item = PathBuf> + 'a {
+    shell
+        .var("PATH")
+        .into_iter()
+        .flat_map(env::split_paths)
+        .map(move |directory| {
+            if directory.as_os_str().is_empty() {
+                Path::new(".").join(program)
+            } else {
+                directory.join(program)
+            }
+        })
+}
+
 fn search_path<T>(
     shell: &Shell,
     program: &OsStr,
     candidate: impl Fn(&Path, &Path) -> io::Result<T>,
 ) -> io::Result<T> {
     let mut failure = None;
-    if let Some(paths) = shell.var("PATH") {
-        for directory in env::split_paths(paths) {
-            let spelling = if directory.as_os_str().is_empty() {
-                Path::new(".").join(program)
-            } else {
-                directory.join(program)
-            };
-            let path = platform::absolute(&shell.cwd, &spelling)?;
-            match candidate(&path, &spelling) {
-                Ok(path) => return Ok(path),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => failure = Some(error),
-            }
+    for spelling in path_entries(shell, program) {
+        let path = platform::absolute(&shell.cwd, &spelling)?;
+        match candidate(&path, &spelling) {
+            Ok(path) => return Ok(path),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => failure = Some(error),
         }
     }
     Err(failure.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, "command not found")))
@@ -220,36 +259,23 @@ pub(crate) fn source_file(shell: &Shell, name: &OsStr) -> io::Result<fs::File> {
     fs::File::open(platform::stream_path(shell.cwd(), path)?)
 }
 
-fn candidate(path: &Path) -> io::Result<PathBuf> {
+fn candidates(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
     #[cfg(windows)]
-    if !path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
-    {
-        // Explicit extensions (notably .cmd/.bat) must resolve to their own
-        // file before considering an omitted .exe suffix.
-        if path.extension().is_some() && path.is_file() {
-            return Ok(path.to_owned());
-        }
-        // Prefer Windows launchers over the extensionless Unix shim often
-        // installed alongside them. Preserve dotted names such as my.tool.exe.
-        let suffixes: &[&str] = if path.extension().is_none() {
-            &[".exe", ".cmd", ".bat"]
-        } else {
-            &[".exe"]
-        };
-        for suffix in suffixes {
-            let mut executable = path.as_os_str().to_os_string();
-            executable.push(suffix);
-            match executable_file(Path::new(&executable)) {
-                Ok(()) => return Ok(executable.into()),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            }
-        }
-    }
-    executable_file(path)?;
-    Ok(path.to_owned())
+    let suffixes: &[&str] = match path.extension() {
+        // Prefer launchers over an extensionless Unix shim.
+        None => &[".exe", ".cmd", ".bat", ""],
+        Some(ext) if ext.eq_ignore_ascii_case("exe") => &[""],
+        // Honor explicit .cmd/.bat and still allow dotted names like my.tool.exe.
+        Some(_) if path.is_file() => &[""],
+        Some(_) => &[".exe", ""],
+    };
+    #[cfg(unix)]
+    let suffixes: &[&str] = &[""];
+    suffixes.iter().map(move |suffix| {
+        let mut candidate = path.as_os_str().to_owned();
+        candidate.push(suffix);
+        PathBuf::from(candidate)
+    })
 }
 
 pub(crate) fn executable_file(path: &Path) -> io::Result<()> {

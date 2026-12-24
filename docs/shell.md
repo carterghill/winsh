@@ -16,6 +16,7 @@ to list files and directories.
 ~~~sh
 help --all             # List names and summaries
 man -k file            # Search names and summaries, ignoring case
+man -k alias           # Find commands for inspecting and managing shortcuts
 man grep               # Read supported options and examples
 help prompt            # Understand the Git indicators
 man winshrc            # Customize the welcome message, prompt and aliases
@@ -27,11 +28,39 @@ man terminal           # Explore winsh-terminal on Windows
 `help` and `man` accept the same arguments. Try typing `man pro` and pressing
 Tab to complete `prompt`. Pages cover the built-ins and utilities in this
 build. Aliases, functions and external programs have no separate pages.
-Use `command -v NAME` to see how a name resolves in your session.
+To inspect a shortcut, run `alias NAME`. For other ways to check what
+will run, see [Looking up a command](#looking-up-a-command).
 
 Output can be piped or redirected like any other built-in. A successful
 lookup returns 0. An unknown topic or empty search result returns 1, and
 invalid usage returns 2. Diagnostics go to stderr.
+
+## Looking up a command
+
+| Question | Command | Result |
+| --- | --- | --- |
+| What is this alias set to? | `alias ll` | A definition you can paste into `winshrc`. |
+| What aliases have I defined? | `alias` | All aliases in the current session. |
+| What will run when I type this name? | `type ls` | An explanation of the first match. |
+| What else has the same name? | `type -a ls` | All matches in lookup order, including the bundled utility. |
+| Where is the external program? | `which git` | The first matching file. Use `which -a git` for all matching files. |
+| Can a script use this name? | `command -v git` | The resolved name, alias definition or path, with status 0 on success. |
+
+For example, define a shortcut and inspect it without running it.
+
+~~~sh
+alias ll='ls -A'
+alias ll      # Prints alias ll='ls -A'
+type ll       # Prints ll is aliased to 'ls -A'
+type -t ll    # Prints alias
+~~~
+
+`which ll` searches for an external file named `ll`. It skips the alias
+and does not follow it to `ls`. If the alias is the only match, `which ll`
+prints nothing and returns 1. If a file shares the name, `which ll` prints
+its path. See [Windows program lookup](#native-programs-and-io) for the
+extension search order and [Core scripting controls](#core-scripting-controls)
+for flags and exit statuses.
 
 ## Running commands
 
@@ -285,7 +314,7 @@ You can also add aliases, functions, and exports here.
 Scripts, `winsh -c`, and piped input start with an empty alias table.
 
 ~~~sh
-alias ll='ls -A'           # Define or replace a shortcut in this session
+alias ll='ls -A'          # Define or replace a shortcut in this session
 alias ll                  # Print its definition
 alias                     # List definitions in reusable shell syntax
 ll 'my folder'            # Pass an additional argument, preserving its spaces
@@ -299,6 +328,11 @@ replacement controls variable expansion and argument boundaries at invocation.
 Aliases work in pipelines, with redirection, and in subshells. Use a shell
 function for a shortcut whose body contains multiple commands. `unalias -a`
 clears the session's alias table.
+
+Use `alias ll ls` to inspect several names at once. Each missing name
+produces a diagnostic and sets the final status to 1. To remove a shortcut,
+run `unalias ll`, then use `type ll` to check what still resolves.
+To keep the change across sessions, update `winshrc`.
 
 ## Custom prompts
 
@@ -1186,8 +1220,12 @@ echo "${!key}"           # src/my dir/lib.tar.gz
 
 | Form | Behavior |
 | --- | --- |
-| `command -v name ...` | Print the resolution of each known name. Handles aliases, supported keywords, functions, builtins, bundled utilities, and programs. Returns success when any name resolves. |
-| `command [--] name args...` | Invoke a builtin, utility, or program directly, bypassing a shell function of the same name. |
+| `alias [--] [name[=value] ...]` | List all aliases, inspect named aliases or define shortcuts. See [Aliases and startup configuration](#aliases-and-startup-configuration). |
+| `unalias [--] name ...` | Remove named aliases. Use `unalias -a` to clear all aliases in this session. |
+| `type [-afptP] [--] name ...` | Explain each resolution. Use `-a` for all matches, `-f` to skip functions, or `-t` for the kind (alias, keyword, function, builtin or file). Bundled utilities count as builtin. `-p` prints a path only when the name resolves to a file. `-P` forces a file search. |
+| `which [-a] [--] name ...` | Search the session PATH for external programs, including Windows launchers. Print the first match for each name, or all matches in search order with `-a`. Explicit paths bypass PATH. Both `which` and `type` return 1 if any name is missing. |
+| `command -v [--] name ...` | Print the resolution of each known name. Handles aliases, supported keywords, functions, builtins, bundled utilities, and programs. Returns success when any name resolves. |
+| `command [--] name args...` | Invoke a builtin, utility, or program directly, bypassing aliases and shell functions. |
 | `getopts optstring name [args...]` | Scan the positional parameters or an explicit argument list. Handles grouped short options, attached or separate option arguments, and `--`. Writes the option to `name`, its argument to `OPTARG`, and the next index to `OPTIND`. Returns 1 at the end. |
 | `exec [--] program args...` | End the current shell session with the program's exit status. A successful launch skips the outgoing shell's EXIT action. Native Windows programs run as a child with their own PID. |
 | `exec >log 2>&1` | Keep the redirected streams for subsequent commands. An enclosing subshell isolates the change. Functions and groups restore descriptors temporarily redirected on the invocation. |

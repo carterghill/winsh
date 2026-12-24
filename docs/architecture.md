@@ -36,6 +36,8 @@ on the engine and launches the shell executable as a separate process.
 | `expand` | Quote-aware parameters, substitutions, field splitting, and argument construction. |
 | `arithmetic` / `glob` | Integer expressions and pathname patterns. |
 | `shell` | Directory, variables, environment, arguments, functions, status, and evaluation. |
+| `aliases` | Session shortcuts, reusable definitions and alias expansion before word expansion. |
+| `lookup` | Command descriptions for `type`, `which` and `command -v`, using the same file search as `exec`. |
 | `exec` | Executable lookup and foreground child lifecycle. |
 | `jobs` | Worker startup, process groups, terminal ownership, job selection, and exit statuses. |
 | `pipeline` | Starting concurrent stages, isolated built-ins, and waiting for every stage. |
@@ -56,6 +58,7 @@ The command flow is:
 CLI input (interactive, -c, or a script file)
     -> syntax: parse a script with lists, compound commands, and pipelines
     -> shell: evaluate lists, branches, loops, and functions
+    -> aliases: expand unquoted command names
     -> expand: construct arguments and redirection targets using session state
     -> streams: connect pipes and apply each stage's redirections
     -> builtins: operate on the session
@@ -174,7 +177,8 @@ and [terminal limits](terminal.md#current-limits) describe current behavior.
    and `<<` / `<<-` here-documents. Bash comparison fixtures cover pattern
    quoting, fallthrough, delimiter quoting, expansion, and redirection order.
 9. **Core scripting controls implemented.** Scripts can use `set -euo pipefail`,
-   locate commands with `command -v`, parse options with `getopts`, source
+   [look up commands](shell.md#looking-up-a-command) with `type`, `which` and
+   `command -v`, parse options with `getopts`, source
    libraries through PATH, retain redirections or end with `exec`, and register
    cleanup and error handlers with `trap`. See the
    [supported forms and Windows signal behavior](shell.md#core-scripting-controls).
@@ -215,12 +219,12 @@ effects against Bash, and use dash as a second reference for portable scripts.
 #### Additional scope for phases 16–18
 
 - **16 — Shell controls.** Support combined startup flags, `set -a`, `set -C`,
-  `shopt`, extended globs, `select`, `eval`, `type`, `builtin`, `hash`, `time`,
+  `shopt`, extended globs, `select`, `eval`, `builtin`, `hash`, `time`,
   `disown`, directory stacks, `CDPATH` and `printf` width and precision.
   Track `LINENO`, `BASH_SOURCE`, `FUNCNAME`, `PIPESTATUS`, `BASHPID`, `SHLVL`,
   `RANDOM` and `SECONDS`. Review version reporting so scripts can identify Winsh.
 - **17 — Further utilities.** Prioritize `find`, `xargs`, `tee`, `sleep`, `env`,
-  `date`, `uname`, `whoami`, `realpath`, `readlink`, `which`, `sed` and `awk`.
+  `date`, `uname`, `whoami`, `realpath`, `readlink`, `sed` and `awk`.
   Document command precedence where Windows supplies a different utility
   under the same name, particularly `sort` and `find`.
 - **18 — Windows integration.** Evaluate `/tmp`, optional drive aliases such

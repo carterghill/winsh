@@ -163,6 +163,24 @@ fn manual_is_searchable_and_uses_shell_streams() {
 }
 
 #[test]
+fn manual_search_connects_aliases_and_command_lookup() {
+    let mut f = Fixture::new();
+    assert_eq!(f.run("man -k alias").status(), 0);
+    let index = f.out();
+    for topic in ["alias", "unalias", "type", "which", "command"] {
+        assert!(
+            index
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(topic)),
+            "missing {topic} in {index}"
+        );
+    }
+    assert_eq!(f.run("help which >page").status(), 0);
+    let page = fs::read_to_string(f.root.0.join("page")).unwrap();
+    assert!(page.contains("alias NAME") && page.contains("type -a NAME"));
+}
+
+#[test]
 #[cfg(windows)]
 fn help_lists_both_configuration_files() {
     let mut f = Fixture::new();
@@ -1193,6 +1211,99 @@ fn child_status_missing_program_and_invalid_executable_have_distinct_statuses() 
     fs::write(&invalid, "not a native executable").unwrap();
     assert_eq!(f.run(&quote(&invalid)), Outcome::Continue(126));
     assert_eq!(f.run("''"), Outcome::Continue(127));
+}
+
+#[test]
+fn type_explains_shadowing_while_which_only_reports_files() {
+    let mut f = Fixture::new();
+    let suffix = env::consts::EXE_SUFFIX;
+    let dirs = ["first bin", "second"];
+    for dir in dirs {
+        let bin = f.root.0.join(dir);
+        fs::create_dir(&bin).unwrap();
+        fs::copy(helper(), bin.join(format!("echo{suffix}"))).unwrap();
+    }
+    f.shell = Shell::with_environment(
+        f.root.0.clone(),
+        [("PATH".into(), env::join_paths(dirs).unwrap())],
+    )
+    .unwrap();
+    let first = format!("first bin/echo{suffix}");
+    let second = format!("second/echo{suffix}");
+    let script = r#"
+        echo() { :; }
+        alias echo='printf aliased'
+        type -a echo
+        type -at echo
+        type -p echo
+        type -P echo
+        which echo
+        which -a echo
+        command -v echo
+        unalias echo
+        type -ft echo
+        type -t if cd cat which type
+        type cat
+    "#;
+    assert_eq!(f.run(script).status(), 0, "{}", f.err());
+    assert_eq!(
+        f.out(),
+        format!(
+            "echo is aliased to 'printf aliased'\necho is a function\necho is a shell builtin\n\
+         echo is {first}\necho is {second}\nalias\nfunction\nbuiltin\nfile\nfile\n\
+         {first}\n{first}\n{first}\n{second}\nalias echo='printf aliased'\n\
+         builtin\nkeyword\nbuiltin\nbuiltin\nbuiltin\nbuiltin\ncat is a bundled winsh utility\n"
+        )
+    );
+    assert!(f.err().is_empty());
+}
+
+#[test]
+fn lookup_distinguishes_missing_names_invalid_options_and_explicit_paths() {
+    let mut f = Fixture::new();
+    let file = format!("-probe{}", env::consts::EXE_SUFFIX);
+    fs::copy(helper(), f.root.0.join(&file)).unwrap();
+    f.run("unset PATH");
+    assert_eq!(f.run("which cd").status(), 1);
+    assert_eq!(f.run("type -t cd absent").status(), 1);
+    assert_eq!(f.run("command -v cd absent").status(), 0);
+    assert_eq!(f.run("which absent ./-probe").status(), 1);
+    assert_eq!(f.run("PATH=. type -p -- -probe").status(), 0);
+    assert_eq!(f.run("PATH=. which -- -probe").status(), 0);
+    assert_eq!(
+        f.out(),
+        format!("builtin\ncd\n./{file}\n./{file}\n./{file}\n")
+    );
+    assert!(f.err().is_empty());
+    assert_eq!(f.run("type absent").status(), 1);
+    assert!(f.err().contains("absent: not found"));
+    for cmd in ["type -x cd", "which -t cd", "which"] {
+        assert_eq!(f.run(cmd).status(), 2, "{cmd}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn which_and_type_follow_windows_launcher_order() {
+    let mut f = Fixture::new();
+    for file in [
+        "probe",
+        "probe.bat",
+        "probe.cmd",
+        "probe.exe",
+        "my.tool.exe",
+    ] {
+        fs::write(f.root.0.join(file), "").unwrap();
+    }
+    assert_eq!(
+        f.run("PATH=.; which -a probe; type -p probe.cmd my.tool; command -v probe")
+            .status(),
+        0
+    );
+    assert_eq!(
+        f.out(),
+        "./probe.exe\n./probe.cmd\n./probe.bat\n./probe\n./probe.cmd\n./my.tool.exe\n./probe.exe\n"
+    );
 }
 
 #[test]

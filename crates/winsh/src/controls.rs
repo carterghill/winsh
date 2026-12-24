@@ -1,6 +1,4 @@
-use crate::{
-    Outcome, Shell, ShellIo, Utility, aliases, builtins, exec, language_builtins::fail, syntax,
-};
+use crate::{Outcome, Shell, ShellIo, Utility, exec, language_builtins::fail, syntax};
 use std::{
     ffi::{OsStr, OsString},
     io,
@@ -29,51 +27,7 @@ pub(crate) fn command(
             return Ok(Outcome::Continue(0));
         };
         if describe {
-            let mut found = false;
-            for arg in args {
-                if let Some(name) = arg.to_str()
-                    && let Some(alias) = shell.aliases.get(name)
-                {
-                    aliases::display(name, alias, io)?;
-                } else if builtins::recognizes(arg)
-                    || Utility::from_name(arg).is_some()
-                    || arg.to_str().is_some_and(|n| {
-                        shell.functions.contains_key(n)
-                            || matches!(
-                                n,
-                                "if" | "then"
-                                    | "elif"
-                                    | "else"
-                                    | "fi"
-                                    | "for"
-                                    | "in"
-                                    | "do"
-                                    | "done"
-                                    | "while"
-                                    | "until"
-                                    | "case"
-                                    | "esac"
-                                    | "{"
-                                    | "}"
-                                    | "!"
-                                    | "[["
-                                    | "]]"
-                            )
-                    })
-                {
-                    io.out(format_args!("{}\n", arg.to_string_lossy()))?;
-                } else if let Ok(path) = exec::command_path(shell, arg) {
-                    #[cfg(windows)]
-                    let path = path.to_string_lossy().replace('\\', "/");
-                    #[cfg(unix)]
-                    let path = path.display();
-                    io.out(format_args!("{path}\n"))?;
-                } else {
-                    continue;
-                }
-                found = true;
-            }
-            return Ok(Outcome::Continue(i32::from(!found)));
+            return crate::lookup::describe(shell, "command", args, io);
         }
         // Skip shell function resolution, including a function named command.
         if name != "command" {

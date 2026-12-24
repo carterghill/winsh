@@ -15,7 +15,8 @@ pub(super) const PAGES: &[Page] = &[
         "Browse the offline winsh manual",
         "help | man [COMMAND] | man -k [KEYWORD] | help --all\n\
          Both commands accept the same arguments. Search matches names and summaries.\n\
-         Pages describe winsh commands even when an alias or function shadows them.",
+         Pages describe winsh commands even when an alias or function shadows them.\n\
+         Use type NAME to check what runs or alias NAME to see a shortcut.",
         "help prompt\n    man -k directory",
     ),
     page(
@@ -87,7 +88,8 @@ pub(super) const PAGES: &[Page] = &[
         "ls [-1aAd] [OPTIONS] [--] [PATH ...]\n\
          List the current directory by default. -1 prints one name per line.\n\
          -A includes dotfiles, -a also lists . and .., -d lists directories themselves.\n\
-         The interactive alias adds --color --icons --directories-first. Both styling\n\
+         Run alias ls to inspect the interactive shortcut or \\ls to bypass it.\n\
+         The default alias adds --color --icons --directories-first. Both styling\n\
          flags take =auto, =always or =never. Redirected output defaults to plain names.\n\
          Status 1 means an entry failed, 2 means an option, operand or output error.",
         "ls -A --icons=never\n    \\ls -1",
@@ -169,18 +171,24 @@ pub(super) const PAGES: &[Page] = &[
     ),
     page(
         &["alias"],
-        "List or define command shortcuts",
-        "alias [NAME[=VALUE] ...]\n\
-         Quote the replacement. A leading backslash bypasses an alias for one call.\n\
-         See man winshrc to keep shortcuts between sessions.",
-        "alias ls\n    alias ll='ls -A'",
+        "Look up, list or define command shortcuts",
+        "alias [--] [NAME[=VALUE] ...]\n\
+         alias NAME prints the definition in reusable shell syntax. Use alias\n\
+         alone to list all definitions. A missing name returns status 1.\n\
+         alias NAME='command args' creates or replaces a shortcut. Put it in\n\
+         winshrc to keep it across sessions. See man unalias to remove it.\n\
+         Use type -a NAME to see what the alias hides or which NAME to find\n\
+         an external file. A leading backslash bypasses an alias for one call.",
+        "alias ll='ls -A'\n    alias ll\n    type -a ll\n    \\ls -1",
     ),
     page(
         &["unalias"],
-        "Remove command shortcuts",
-        "unalias NAME ... | unalias -a\n\
-         -a clears all aliases for this session.",
-        "unalias ls",
+        "Remove aliases from this session",
+        "unalias [--] NAME ... | unalias -a\n\
+         Inspect a shortcut with alias NAME before removing it. Use -a to clear\n\
+         all aliases. A missing name returns 1. Use type NAME to check what\n\
+         runs afterward. See man winshrc to change future sessions.",
+        "alias ls\n    unalias ls\n    type ls",
     ),
     page(
         &["version"],
@@ -358,11 +366,39 @@ pub(super) const PAGES: &[Page] = &[
         "read -r line <notes.txt",
     ),
     page(
+        &["type"],
+        "Explain command lookup for aliases, functions, builtins and files",
+        "type [-afptP] [--] NAME ...\n\
+         Show what runs for each name. Use alias NAME for a reusable definition.\n\
+         -a lists all matches in lookup order. -f skips functions.\n\
+         -t prints alias, keyword, function, builtin or file. Bundled utilities\n\
+         count as builtin.\n\
+         -p prints a path only if the selected command is a file. -P searches\n\
+         for external files like which, even when a shortcut takes precedence.\n\
+         Returns 1 if any name is missing. Invalid options return 2.",
+        "type ls\n    type -a ls\n    type -t cd\n    type -P git",
+    ),
+    page(
+        &["which"],
+        "Find external commands on PATH even when aliases hide them",
+        "which [-a] [--] NAME ...\n\
+         Print the first external file for each name, or all matches with -a.\n\
+         Explicit paths bypass PATH. On Windows, a bare name tries .exe, .cmd,\n\
+         .bat and then the exact name in each directory.\n\
+         which skips aliases, functions, builtins and bundled utilities.\n\
+         Use alias NAME to print a shortcut or type -a NAME to see all matches.\n\
+         Missing names produce no output and return 1. Invalid usage returns 2.",
+        "which git\n    which -a python\n    alias ls\n    type -a ls",
+    ),
+    page(
         &["command"],
-        "Look up names or bypass shell functions",
-        "command -v NAME ... | command [--] NAME [ARG ...]\n\
-         -v shows how names resolve. Omit it to invoke the command directly.",
-        "command -v ls",
+        "Look up names or bypass aliases and shell functions",
+        "command -v [--] NAME ... | command [--] NAME [ARG ...]\n\
+         -v prints an alias definition, shell name or file path. It succeeds\n\
+         if any requested name resolves. Use type NAME for an explanation or\n\
+         which NAME for the external file. Without -v, run the builtin, bundled\n\
+         utility or program directly, bypassing aliases and functions.",
+        "command -v ls\n    command ls -1\n    command -v git >/dev/null && echo found",
     ),
     page(
         &["getopts"],

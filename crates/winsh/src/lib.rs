@@ -15,6 +15,7 @@ mod history;
 mod ifs;
 mod jobs;
 mod language_builtins;
+mod lookup;
 mod manual;
 mod pipeline;
 mod platform;

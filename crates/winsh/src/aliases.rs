@@ -12,7 +12,7 @@ use crate::{
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Alias {
-    source: String,
+    pub(crate) source: String,
     call_operator: bool,
     words: Vec<Word>,
 }

@@ -18,6 +18,8 @@ At the prompt
   Right arrow        Accept the gray suggestion at the end of the line
 
 Shell guides
+  man alias          How do I see what an alias expands to?
+  man type           Which command will run? Use 'which' for files on PATH.
   man history        How do I reuse commands from earlier sessions?
   man prompt         What do the Git symbols and colors mean?
   man paths          How do I run a program whose path contains spaces?

@@ -24,6 +24,8 @@ pub(crate) const NAMES: &[&str] = &[
     "source",
     "read",
     "command",
+    "type",
+    "which",
     "getopts",
     "trap",
     "exec",
@@ -43,6 +45,7 @@ pub(crate) fn dispatch(
 ) -> io::Result<Outcome> {
     let status = match name {
         "command" => return crate::controls::command(shell, args, io),
+        "type" | "which" => return crate::lookup::describe(shell, name, args, io),
         "getopts" => return crate::controls::getopts(shell, args, io),
         "trap" => return crate::traps::builtin(shell, args, io),
         "exec" => return crate::controls::exec(shell, args, io),

@@ -876,7 +876,7 @@ done
 | Exported environment | `export name[=value]` exports a scalar. Exporting an unset name marks its next assignment for export. `export -n name` clears the export attribute. `unset name` removes the value and export attribute. |
 | Parameters | `$name`, `${name}`, `$0`…`$9`, `${10}` onward, `$?`, `$#`, `$$`, `$@`, and `$*`. |
 | Parameter operators | `${name-word}`, `${name:-word}`, `+`, `:+`, `=`, `:=`, `?`, `:?`, and `${#name}`. Default words expand lazily. Quote the entire expansion when preserving spaces. |
-| Command substitution | `$(commands)` runs in an isolated session, captures UTF-8 stdout, and removes trailing LF bytes. `$(<file)` reads a file with the same text and trailing-newline rules. Stderr stays on the current stderr. An assignment-only command returns the last substitution's status. |
+| Command substitution | `$(commands)` runs in an isolated session, captures UTF-8 stdout, and removes all trailing LF and CRLF line endings. `$(<file)` reads a file with the same rules. Stderr stays on the current stderr. An assignment-only command returns the last substitution's status. |
 | Integer arithmetic | `$((expression))` expands to a number. `((expression))` tests its value as a command. Both support [assignments and other arithmetic operators](#arithmetic-and-c-style-loops). |
 | Field splitting | Unquoted parameter/substitution results split using IFS (default space/tab/LF); quoted results preserve empty arguments and spaces. `"$@"` preserves separate positional arguments. |
 | Pathname patterns | Unquoted `*`, `?`, and bracket/range/negated classes. Matches are sorted, exclude leading-dot names unless explicitly requested, and leave unmatched patterns literal. Use slash path separators. |
@@ -908,7 +908,7 @@ membership. Extended glob patterns such as `@(one|two)` are outside this subset.
 | `echo [-n] [words...]` | Join words with spaces; `-n` suppresses the newline. Use printf for escapes. |
 | `printf format [values...]` | Repeats the format over the supplied values. Supports `%s`, `%b`, `%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%%`, and basic backslash escapes including `\n`, `\t`, and `\\`. Numeric operands accept an optional sign and decimal, leading-zero octal, or `0x` hexadecimal notation. Width/precision and other formats are unsupported. |
 | `test` / `[` | Empty/nonempty strings, `-n`, `-z`, `-e`, `-f`, `-d`, `-s`, `-r`, `-w`, `-x`, `-L`, `-h`, `-t`, string comparisons `=`, `==`, `!=`, `<`, `>`, integer comparisons `-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`, and leading `!`. `[` requires `]`. Combine tests with shell `&&` / `||`. Quote `<` and `>`. |
-| `read [-r] [names...]` | Read one UTF-8 LF-terminated line without reading ahead. With no names, set REPLY; otherwise split using IFS, with the final name receiving remaining fields. `-r` preserves backslashes. EOF returns 1, including a final partial line. |
+| `read [-r] [names...]` | Read one UTF-8 line without reading ahead, removing its LF or CRLF ending. With no names, set REPLY; otherwise split using IFS, with the final name receiving remaining fields. `-r` preserves backslashes. EOF returns 1, including a final partial line. |
 | `read [-r] -a name` | Split one line into an indexed array using IFS. |
 | `mapfile` / `readarray` | Read records into an indexed array. Use `-t` to remove the delimiter. |
 | `declare` / `typeset` / `local` / `readonly` | Declare variables, set attributes and inspect bindings with `-p`. |
@@ -929,6 +929,21 @@ pipe, so output larger than a pipe buffer does not deadlock. Unlike binary
 pipelines, substitution output must be valid UTF-8 without NUL bytes; invalid
 text is an expansion error. Bash may instead retain arbitrary bytes or discard
 NUL bytes. Script source and read input are also UTF-8.
+
+Winsh treats LF and CRLF as line endings when capturing text from native
+Windows tools, shell commands, and files. For example, this comparison succeeds
+even though `cmd.exe` writes CRLF.
+
+~~~sh
+value=$(cmd.exe /d /c echo hello)
+[ "$value" = hello ]
+~~~
+
+Command substitution preserves embedded line endings. A standalone carriage
+return remains data. This differs from shells that strip only LF and leave a
+carriage return at the end of the value. String comparisons stay exact.
+Pipes, redirections, and plain `cat` preserve bytes. `echo` ends lines with LF
+by default. Use `printf '%s\r\n' "$value"` to write CRLF explicitly.
 
 The comparison fixtures use the [Bash reference manual](https://www.gnu.org/software/bash/manual/bash.html)
 and a locally installed Bash as the behavioral reference, with no Bash runtime
@@ -1019,7 +1034,8 @@ exported scalars. Arrays stay in the shell and its script workers.
 
 `mapfile -t lines` and `readarray -t lines` read standard input into
 `lines`, preserving blank lines and a final unterminated record. The
-default array is `MAPFILE`. Without `-t`, records include the delimiter.
+default array is `MAPFILE`. In newline mode, `-t` removes LF or CRLF.
+Without `-t`, records retain their original line endings.
 Use `-d char` to change the delimiter, `-d ''` for NUL, `-s n` to skip
 records, `-n n` to limit the count (zero reads all), or `-O index` to
 write from an index while preserving other entries. By default the array

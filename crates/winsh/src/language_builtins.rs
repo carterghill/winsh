@@ -454,30 +454,31 @@ fn read(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<Ou
     }
     let mut bytes = Vec::new();
     let mut escaped = Vec::new();
-    let mut eof = false;
-    loop {
-        let Some(byte) = io.read_byte()? else {
-            eof = true;
-            break;
-        };
-        if byte == b'\n' {
-            break;
+    let mut physical = Vec::new();
+    let eof = loop {
+        let terminated = io.read_record(&mut physical, b'\n', true)?;
+        if raw || (bytes.is_empty() && !physical.contains(&b'\\')) {
+            bytes = physical;
+            break !terminated;
         }
-        if byte == b'\\' && !raw {
-            if let Some(next) = io.read_byte()? {
-                if next != b'\n' {
-                    escaped.resize(bytes.len(), false);
-                    escaped.push(true);
-                    bytes.push(next);
-                }
-            } else {
-                eof = true;
-                break;
+        // Strip the physical line ending before interpreting a trailing
+        // backslash as a continuation, for both LF and CRLF.
+        let mut escape = false;
+        for &byte in &physical {
+            if escape {
+                escaped.resize(bytes.len(), false);
+                escaped.push(true);
+                escape = false;
+            } else if byte == b'\\' {
+                escape = true;
+                continue;
             }
-        } else {
             bytes.push(byte);
         }
-    }
+        if !escape || !terminated {
+            break !terminated;
+        }
+    };
     let line = String::from_utf8(bytes)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "read input must be UTF-8"))?;
     if array {

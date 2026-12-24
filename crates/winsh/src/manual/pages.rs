@@ -340,7 +340,8 @@ pub(super) const PAGES: &[Page] = &[
         &["read"],
         "Read one line from standard input",
         "read [-r] [NAME ...] | read [-r] -a ARRAY\n\
-         -r preserves backslashes. Set REPLY by default or split into fields using IFS.",
+         Removes the terminating LF or CRLF. -r preserves backslashes.\n\
+         Set REPLY by default or split into fields using IFS.",
         "read -r line <notes.txt",
     ),
     page(
@@ -399,7 +400,8 @@ pub(super) const PAGES: &[Page] = &[
         &["mapfile", "readarray"],
         "Read records into an array",
         "mapfile [-t] [-d DELIM] [ARRAY] | readarray [-t] [ARRAY]\n\
-         -t strips delimiters. Defaults to newline-delimited records in MAPFILE.",
+         -t strips delimiters, including LF or CRLF in newline mode.\n\
+         Defaults to newline-delimited records in MAPFILE.",
         "mapfile -t lines <notes.txt",
     ),
 ];

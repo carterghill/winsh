@@ -1355,6 +1355,74 @@ fn function_redirections_are_deferred_until_the_function_is_called() {
 }
 
 #[test]
+fn substitutions_strip_only_complete_trailing_line_endings() {
+    let mut f = Fixture::new();
+    fs::write(f.root.0.join("input"), b"a\r\nb\r\r\n\n\r\n").unwrap();
+    let script = r#"
+        printf '<%s>' "$(cat input)" "$(<input)" "$(printf 'hello\r')"
+        printf '<%s>' "$(printf '\r\n\n')" "$(printf 'hello \r\n')"
+    "#;
+    assert_eq!(f.run(script).status(), 0);
+    assert_eq!(f.out(), "<a\r\nb\r><a\r\nb\r><hello\r><><hello >");
+}
+
+#[cfg(windows)]
+#[test]
+fn native_windows_output_compares_as_text() {
+    let mut f = Fixture::new();
+    assert_eq!(
+        f.run(r#"value=$(cmd.exe /d /c echo hello); [ "$value" = hello ]"#)
+            .status(),
+        0
+    );
+    assert_eq!(
+        f.run(r#"cmd.exe /d /c echo hello | { IFS= read -r value; [ "$value" = hello ]; }"#)
+            .status(),
+        0
+    );
+}
+
+#[test]
+fn read_handles_crlf_before_backslashes_and_field_splitting() {
+    let script = r#"
+        read first
+        IFS= read -r raw
+        IFS=: read -ra fields
+        read
+        IFS= read -r partial
+        printf '<%s>' "$?" "$first" "$raw" "${fields[@]}" "$REPLY" "$partial"
+    "#;
+    let output = cli(
+        &["-c", script],
+        b"one\\\r\ntwo\r\nraw\\\r\na:b\r\nx\ry\npartial\r",
+    );
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"<1><onetwo><raw\\><a><b><x\ry><partial\r>");
+}
+
+#[test]
+fn mapfile_trims_crlf_only_for_newline_delimiters_with_t() {
+    let script = r#"
+        mapfile -tn 3 lines
+        readarray -n 1 keep
+        mapfile -t -d : custom
+        printf '<%s>' "${lines[@]}" "${keep[@]}" "${custom[@]}"
+    "#;
+    let output = cli(&["-c", script], b"a\r\n\r\nb\nc\r\nd\r:e\r\nf\r");
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"<a><><b><c\r\n><d\r><e\r\nf\r>");
+}
+
+#[test]
+fn crlf_and_binary_bytes_pass_unchanged_through_pipes_and_redirects() {
+    let mut f = Fixture::new();
+    let bytes = b"\0\xff\r\n\r\r\n\nend\r";
+    fs::write(f.root.0.join("input"), bytes).unwrap();
+    assert_eq!(f.run("cat <input | cat >output").status(), 0);
+    assert_eq!(fs::read(f.root.0.join("output")).unwrap(), bytes);
+}
+
+#[test]
 fn large_command_substitutions_and_compound_pipelines_do_not_deadlock() {
     let child = quote(helper());
     let output = cli_bounded(&format!(

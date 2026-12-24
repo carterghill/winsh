@@ -77,21 +77,8 @@ pub(crate) fn mapfile(
     let mut stored = 0;
     let mut bytes = Vec::new();
     while count == 0 || stored < count {
-        bytes.clear();
-        let terminated = loop {
-            let Some(byte) = io.read_byte()? else {
-                break false;
-            };
-            if byte == delimiter {
-                if !trim && byte != 0 {
-                    bytes.push(byte);
-                }
-                break true;
-            }
-            if byte != 0 {
-                bytes.push(byte);
-            }
-        };
+        let terminated = io.read_record(&mut bytes, delimiter, trim)?;
+        bytes.retain(|&byte| byte != 0);
         if !terminated && bytes.is_empty() {
             break;
         }

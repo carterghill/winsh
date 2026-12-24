@@ -2,7 +2,7 @@ use crate::{
     ShellIo, Utility, builtins,
     controls::OptionScan,
     expand, pipeline, platform, redirect,
-    streams::Stream,
+    streams::{Stream, pop_line_ending},
     syntax::{self, Command, CommandKind, Script, ScriptPipeline, Word, WordPartKind},
     variables::{self, Assignment, Attributes},
 };
@@ -958,9 +958,7 @@ impl Shell {
             let mut bytes = collector
                 .join()
                 .map_err(|_| io::Error::other("capture worker panicked"))??;
-            while bytes.last() == Some(&b'\n') {
-                bytes.pop();
-            }
+            while pop_line_ending(&mut bytes) {}
             if bytes.contains(&0) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,

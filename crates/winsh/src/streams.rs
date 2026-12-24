@@ -28,6 +28,18 @@ pub(crate) enum Stream {
     Writer(PipeWriter),
 }
 
+/// Remove one LF or CRLF, preserving a standalone carriage return.
+pub(crate) fn pop_line_ending(bytes: &mut Vec<u8>) -> bool {
+    if bytes.last() != Some(&b'\n') {
+        return false;
+    }
+    bytes.pop();
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    true
+}
+
 impl Default for ShellIo {
     fn default() -> Self {
         Self {
@@ -154,7 +166,31 @@ impl ShellIo {
             _ => Ok(None),
         }
     }
-    pub(crate) fn read_byte(&mut self) -> io::Result<Option<u8>> {
+    /// Read one record without consuming input belonging to the next command.
+    /// Returns false at EOF, including for a partial final record.
+    pub(crate) fn read_record(
+        &mut self,
+        bytes: &mut Vec<u8>,
+        delimiter: u8,
+        trim: bool,
+    ) -> io::Result<bool> {
+        bytes.clear();
+        while let Some(byte) = self.read_byte()? {
+            bytes.push(byte);
+            if byte != delimiter {
+                continue;
+            }
+            if trim && delimiter == b'\n' {
+                pop_line_ending(bytes);
+            } else if trim {
+                bytes.pop();
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn read_byte(&mut self) -> io::Result<Option<u8>> {
         let mut byte = [0];
         let count = match &mut self.streams[0] {
             Stream::File(file) => file.read(&mut byte)?,

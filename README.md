@@ -16,6 +16,21 @@ It implements a documented subset of Bash syntax on Windows.
 
 ## Try it
 
+Run the Windows installer for your PC (AMD64 or ARM64). Setup adds a Start
+menu shortcut and puts the installation folder on your user PATH. Open a
+new PowerShell window from Start to run the shell in that window.
+
+~~~powershell
+winsh --version
+winsh
+~~~
+
+If you installed an older version without PATH support, run the new installer
+once. The in-place `update` command only replaces the executables. Uninstalling
+removes the PATH entry if Setup added it.
+
+## Run from source
+
 For development on Windows, start the watched terminal from PowerShell at the repo root.
 
 ~~~powershell

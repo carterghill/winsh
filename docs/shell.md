@@ -280,8 +280,8 @@ startup
 ~~~
 
 `startup edit` creates a commented starter at
-`%APPDATA%\winsh\startup\startup.sh` if needed. Set `VISUAL` or `EDITOR` to
-an editor executable, or use the default Notepad. Save and close the editor
+`%APPDATA%\winsh\startup\startup.sh` if needed. It uses the same editor
+as `winsh --edit-winshrc`. Save and close the editor
 before enabling. If your editor returns immediately, use `startup review`
 after saving changes to an enabled script.
 
@@ -294,7 +294,7 @@ printf 'Starting in %s\n' "$PWD"
 | Command | Behavior |
 | --- | --- |
 | `startup` or `startup list` | Show the Windows launcher registration, paths, approval states and last results. |
-| `startup add` | Name a new script, write it in Vim and review it for sign-in. |
+| `startup add` | Name a new script, write it in your editor and review it for sign-in. |
 | `startup add ~/scripts/backup.sh` | Review the file and approve it in place as `backup`. |
 | `startup edit [NAME]` | Open the file. If an enabled script changes, offer to review it on editor exit. |
 | `startup enable [NAME]` | Review and approve a script for sign-in. |
@@ -306,12 +306,12 @@ printf 'Starting in %s\n' "$PWD"
 | `startup remove [NAME]` | Forget the entry and keep the script on disk. |
 
 With `startup add`, enter a filename such as `backup` or `backup.sh`.
-Winsh opens `%APPDATA%\winsh\startup\backup.sh` in `vim.exe` from PATH.
-Save and quit with `:wq` to review the script. If startup is off, the prompt
+Winsh opens `%APPDATA%\winsh\startup\backup.sh` in your editor.
+Save and quit (`:wq` in Vim) to review the script. If startup is off, the prompt
 asks to enable it and run this script at sign-in. Pressing Enter declines
 and leaves the saved file unregistered. Use
 `startup add "$APPDATA/winsh/startup/backup.sh"` to review it later.
-Quit without saving with `:q!` to cancel creation.
+Quit without saving (`:q!` in Vim) to cancel creation.
 
 Omit `NAME` for the default script. Added scripts use the lowercase file
 name without `.sh`. Quote names containing spaces. Names must be unique,
@@ -362,19 +362,27 @@ to open `winshrc`, `settings.json` or `keymap.json`. Winsh creates missing
 files from the bundled defaults and leaves existing contents intact.
 If `winsh` is missing from `PATH`, the shell uses its own executable.
 
-For example, add these exports to `winshrc` to prefer Vim and fall back
-to Notepad on Windows.
+New profiles default to Vim and preserve an inherited `EDITOR`. To choose
+Nano manually and offer Notepad as a fallback on Windows, add these lines
+to `winshrc`.
 
 ~~~sh
-export EDITOR=vim
+export EDITOR=nano
 export VISUAL=notepad.exe
 ~~~
 
-Each value is an executable name or path without arguments. The edit commands
-use the calling environment and skip reading `winshrc` themselves. They try
-`EDITOR`, then `VISUAL` if the first editor is unset, blank or fails to launch,
-then `notepad.exe` on Windows or `vi` on Unix. Once an editor starts, Winsh
-waits for it and returns its exit status.
+Each value is an executable name or path without arguments. If `EDITOR` is
+empty, missing or fails to launch, the terminal offers Vim and Nano.
+On Windows, choosing a missing editor runs `pkg install vim` or
+`pkg install nano`. Winsh checks PATH again before saving. Press Enter
+to cancel or choose an available `VISUAL` for one edit without saving a choice.
+Without an interactive terminal, Winsh tries `VISUAL` and skips setup.
+
+Choosing Vim or Nano appends its `export EDITOR=...` line to `winshrc` and
+runs `source` on the file before opening the editor. This runs all startup
+commands again. From a Winsh prompt the choice takes effect in that session.
+From another shell, only the Winsh process and future Winsh sessions see it.
+Ordinary edits do not automatically reload the file.
 
 ~~~sh
 alias ll='ls -A'          # Define or replace a shortcut in this session

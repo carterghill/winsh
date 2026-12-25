@@ -675,6 +675,17 @@ impl Shell {
             }
             Ok(Outcome::Continue(status))
         } else {
+            // Editor setup must source the profile in this shell, not a child.
+            if let [program, flag] = arguments
+                && let Some(file) = flag.to_str().and_then(crate::config::edit_target)
+                && let Some(current) = &self.jobs.executable
+                && crate::exec::resolve(self, program).is_ok_and(|path| path == *current)
+            {
+                return crate::config::edit(self, file, io).or_else(|error| {
+                    io.err(format_args!("winsh: {error}\n"))?;
+                    Ok(Outcome::Continue(1))
+                });
+            }
             #[cfg(windows)]
             if let Some(args) = crate::powershell::single(self, arguments, io) {
                 return Ok(Outcome::Continue(self.run_program(&args, None, io)?));

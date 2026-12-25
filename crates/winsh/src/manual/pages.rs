@@ -9,8 +9,9 @@ pub(super) const PAGES: &[Page] = &[
          winsh --utility NAME [ARG ...]\n\
          winsh --edit-winshrc | --edit-settings | --edit-keymap\n\
          winsh --reset-settings | --reset-keymap | --reset-all\n\n\
-         Edit commands try EDITOR, then VISUAL, then Notepad on Windows or vi\n\
-         on Unix. Missing files start with bundled defaults.\n\n\
+         Edits use EDITOR. If unavailable, choose Vim or Nano to save in\n\
+         winshrc and reload it, or use VISUAL once if available. Windows can\n\
+         install the chosen editor with pkg. Missing files use bundled defaults.\n\n\
          Restore settings.json with --reset-settings, keymap.json with\n\
          --reset-keymap, or both with --reset-all. Winsh prints the path of\n\
          each .bak backup. Your winshrc and command history stay intact.\n\n\

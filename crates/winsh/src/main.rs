@@ -6,7 +6,7 @@ use std::{
 
 use winsh::{Outcome, Shell, ShellIo, Utility, syntax::parse_script};
 
-mod config;
+use winsh::config;
 mod console;
 mod interactive;
 
@@ -43,7 +43,7 @@ Options:
   --edit-winshrc    Edit the interactive startup script
   --edit-settings   Edit settings.json
   --edit-keymap     Edit keymap.json
-Edits try EDITOR, then VISUAL, then Notepad on Windows or vi on Unix.
+Edits use EDITOR. If unavailable, choose Vim, Nano or a one-time VISUAL fallback.
   --reset-settings  Restore settings.json
   --reset-keymap    Restore keymap.json
   --reset-all       Restore both files
@@ -99,9 +99,6 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Mode, &'static str> {
                 _ => return Err("--context-menu expects enable or disable"),
             })
         }
-        Some("--edit-winshrc") => Mode::Edit(config::PROFILE),
-        Some("--edit-settings") => Mode::Edit(config::SETTINGS),
-        Some("--edit-keymap") => Mode::Edit(config::KEYMAP),
         Some("--reset-settings") => Mode::Reset(&[config::SETTINGS]),
         Some("--reset-keymap") => Mode::Reset(&[config::KEYMAP]),
         Some("--reset-all") => Mode::Reset(&[config::SETTINGS, config::KEYMAP]),
@@ -128,7 +125,9 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Mode, &'static str> {
                 None => Mode::Input { no_rc },
             });
         }
-        Some(arg) if arg.starts_with('-') => return Err("unsupported option; see --help"),
+        Some(arg) if arg.starts_with('-') => {
+            Mode::Edit(config::edit_target(arg).ok_or("unsupported option; see --help")?)
+        }
         _ => return Ok(Mode::Script(first, args.collect())),
     };
     if args.next().is_some() {
@@ -191,7 +190,9 @@ fn run() -> io::Result<i32> {
             .ok_or_else(|| io::Error::other("could not locate the winsh configuration directory"))
     };
     match mode {
-        Mode::Edit(file) => return config::edit(&shell, &config_dir()?, file),
+        Mode::Edit(file) => {
+            return Ok(config::edit(&mut shell, file, &mut ShellIo::inherited())?.status());
+        }
         Mode::Reset(files) => {
             config::restore(&config_dir()?, files)?;
             return Ok(0);

@@ -1,6 +1,31 @@
 use std::{env, fs, path::Path, process::Command};
 
 #[test]
+fn starter_profile_exports_vim_and_respects_existing_editor() {
+    for (initial, expected) in [(None, "vim"), (Some(""), "vim"), (Some("nano"), "nano")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut vars = vec![
+            ("APPDATA".into(), tmp.path().into()),
+            ("XDG_CONFIG_HOME".into(), tmp.path().into()),
+        ];
+        if let Some(value) = initial {
+            vars.push(("EDITOR".into(), value.into()));
+        }
+        let mut shell = winsh::Shell::with_environment(tmp.path().into(), vars).unwrap();
+        let outcome = shell
+            .load_interactive_profile(&mut winsh::ShellIo::inherited())
+            .unwrap();
+        assert_eq!(outcome.status(), 0);
+        assert!(
+            shell
+                .environment()
+                .iter()
+                .any(|(key, value)| key == "EDITOR" && value == expected)
+        );
+    }
+}
+
+#[test]
 fn portable_shell_can_invoke_itself_without_path() {
     let tmp = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_winsh"))

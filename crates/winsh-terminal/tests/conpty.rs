@@ -356,6 +356,95 @@ fn winsh_pkg_chooses_an_exact_package_or_cancels_without_installing() {
 }
 
 #[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_editor_setup_installs_and_sources_in_the_same_shell() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let root = tmp.path();
+    let fixture = root.join("mock.rs");
+    let bin = root.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    std::fs::write(
+        &fixture,
+        r#"
+        fn main() {
+            let exe = std::env::current_exe().unwrap();
+            let args: Vec<_> = std::env::args().skip(1).collect();
+            if exe.ends_with("winget.exe") {
+                if args[0] == "search" { std::process::exit(1); }
+                assert_eq!(args, ["install", "--query", "nano"]);
+                if std::env::var_os("TEST_FAIL_INSTALL").is_some() {
+                    std::process::exit(17);
+                }
+                std::fs::copy(&exe, exe.with_file_name("nano.exe")).unwrap();
+                println!("installed nano fixture");
+            } else {
+                println!("{} opened {}", std::env::var("EDITOR").unwrap(),
+                    std::path::Path::new(&args[0]).file_name().unwrap().to_string_lossy());
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert!(
+        Command::new("rustc")
+            .arg(&fixture)
+            .arg("-o")
+            .arg(bin.join("winget.exe"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::fs::copy(bin.join("winget.exe"), bin.join("vim.exe")).unwrap();
+    std::fs::create_dir(root.join("winsh")).unwrap();
+    let profile = root.join("winsh/winshrc");
+    let original = "PROMPT='%d $ '\r\nexport PATH=\"$APPDATA/bin\"\r\nexport EDITOR=missing\r\nloaded=\"x$loaded\"";
+    std::fs::write(&profile, original).unwrap();
+    let h = Harness::shell_with_profile(Path::new(""), root);
+    wait_for_prompt(&h);
+    h.enter("winsh --edit-settings");
+    h.wait_for("Editor (Enter to cancel)");
+    assert!(h.contents().contains("1) Use vim"));
+    assert!(h.contents().contains("pkg install nano"));
+    h.enter("");
+    wait_for_prompt(&h);
+    assert_eq!(std::fs::read_to_string(&profile).unwrap(), original);
+    h.enter("export TEST_FAIL_INSTALL=1; winsh --edit-keymap");
+    h.wait_for_screen("second editor menu", |s| {
+        s.contents().matches("Enter to cancel").count() == 2
+    });
+    h.enter("2");
+    wait_for_prompt(&h);
+    h.enter("echo failed-$?");
+    h.wait_for("failed-17");
+    assert_eq!(std::fs::read_to_string(&profile).unwrap(), original);
+    h.enter("unset TEST_FAIL_INSTALL; winsh --edit-keymap");
+    h.wait_for_screen("retry editor setup", |s| {
+        s.contents().matches("Enter to cancel").count() == 3
+    });
+    h.enter("2");
+    h.wait_for("nano opened keymap.json");
+    assert!(h.contents().contains("installed nano fixture"));
+    h.enter("echo active-$EDITOR-$loaded");
+    h.wait_for("active-nano-xx");
+    h.enter("winsh --edit-winshrc");
+    h.wait_for("nano opened winshrc");
+    assert_eq!(
+        std::fs::read_to_string(&profile).unwrap(),
+        format!("{original}\r\nexport EDITOR=nano\r\n")
+    );
+    h.enter("unset EDITOR; winsh --edit-settings");
+    h.wait_for("2) Use nano");
+    h.enter("vim");
+    h.wait_for("vim opened settings.json");
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+    assert_eq!(
+        std::fs::read_to_string(profile).unwrap(),
+        format!("{original}\r\nexport EDITOR=nano\r\nexport EDITOR=vim\r\n")
+    );
+}
+
+#[test]
 #[ignore = "requires cargo build --workspace and vim.exe on PATH"]
 fn winsh_startup_add_opens_vim_and_waits_for_save() {
     let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
@@ -363,7 +452,7 @@ fn winsh_startup_add_opens_vim_and_waits_for_save() {
     std::fs::create_dir(&config).unwrap();
     std::fs::write(
         config.join("winshrc"),
-        "PROMPT='%d $ '\nexport VIMINIT='set viminfo= laststatus=2 statusline=VIM-READY'\n",
+        "PROMPT='%d $ '\nexport EDITOR=vim\nexport VIMINIT='set viminfo= laststatus=2 statusline=VIM-READY'\n",
     )
     .unwrap();
     let h = Harness::shell_with_profile(Path::new(""), tmp.path());

@@ -15,11 +15,27 @@ pub const PROFILE: Config = Config {
     defaults: include_bytes!("../winshrc"),
 };
 
-pub fn edit(shell: &winsh::Shell, dir: &Path, config: Config) -> io::Result<i32> {
+pub fn edit_target(flag: &str) -> Option<Config> {
+    match flag {
+        "--edit-winshrc" => Some(PROFILE),
+        "--edit-settings" => Some(SETTINGS),
+        "--edit-keymap" => Some(KEYMAP),
+        _ => None,
+    }
+}
+
+pub fn edit(
+    shell: &mut crate::Shell,
+    config: Config,
+    io: &mut crate::ShellIo,
+) -> io::Result<crate::Outcome> {
+    let dir = shell
+        .config_dir()
+        .ok_or_else(|| io::Error::other("could not locate the winsh configuration directory"))?;
     let path = dir.join(config.name);
     if !path.try_exists()? {
-        fs::create_dir_all(dir)?;
-        let mut temp = NamedTempFile::new_in(dir)?;
+        fs::create_dir_all(&dir)?;
+        let mut temp = NamedTempFile::new_in(&dir)?;
         temp.write_all(config.defaults)?;
         if let Err(error) = temp.persist_noclobber(&path)
             && error.error.kind() != io::ErrorKind::AlreadyExists
@@ -27,7 +43,7 @@ pub fn edit(shell: &winsh::Shell, dir: &Path, config: Config) -> io::Result<i32>
             return Err(error.error);
         }
     }
-    shell.open_editor(&path)
+    crate::editor::open(shell, &path, io)
 }
 
 pub const SETTINGS: Config = Config {

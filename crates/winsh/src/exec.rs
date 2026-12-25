@@ -8,41 +8,6 @@ use std::{
 
 use crate::{Shell, ShellIo, platform};
 
-impl Shell {
-    /// Open a file with the preferred terminal editor, inheriting the console.
-    pub fn open_editor(&self, path: &Path) -> io::Result<i32> {
-        let default = if cfg!(windows) { "notepad.exe" } else { "vi" };
-        let mut failures = Vec::new();
-        for editor in [
-            self.var("EDITOR"),
-            self.var("VISUAL"),
-            Some(OsStr::new(default)),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|name| !name.as_encoded_bytes().trim_ascii().is_empty())
-        {
-            // Treat the entire value as an executable, including spaces in paths.
-            let child = resolve(self, editor).and_then(|program| {
-                Command::new(program)
-                    .arg(path)
-                    .current_dir(self.cwd())
-                    .env_clear()
-                    .envs(self.environment.iter().cloned())
-                    .spawn()
-            });
-            match child {
-                Ok(mut child) => return child.wait().map(platform::exit_status),
-                Err(error) => failures.push(format!("{}: {error}", editor.to_string_lossy())),
-            }
-        }
-        Err(io::Error::other(format!(
-            "cannot launch editor: {}",
-            failures.join(", ")
-        )))
-    }
-}
-
 pub(crate) enum Spawned {
     Running(ChildProcess),
     Complete(i32),

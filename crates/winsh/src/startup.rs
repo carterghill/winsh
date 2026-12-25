@@ -9,10 +9,9 @@ use std::{
     io::{self, Read, Write},
     os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 
-use crate::{Shell, ShellIo, exec, platform};
+use crate::{Shell, ShellIo, editor, platform};
 
 mod registration;
 mod runner;
@@ -23,7 +22,7 @@ const DEFAULT_FILE: &str = r"startup\startup.sh";
 const HELP: &str = "\
 Usage: startup [list]
        startup edit|enable|disable|review|remove|run|log [NAME]
-       startup add [FILE.sh]    Without a path, name a new script and edit it in Vim
+       startup add [FILE.sh]    Without a path, name a new script and open your editor
        startup disable --all
 Omit NAME for the default script. See man startup for approval and logging.
 ";
@@ -262,42 +261,7 @@ fn new_script_path(dir: &Path, filename: &str) -> io::Result<PathBuf> {
     }
 }
 
-fn create_in_vim(shell: &Shell, path: &Path) -> io::Result<bool> {
-    let vim = exec::resolve(shell, "vim.exe".as_ref())
-        .map_err(|e| io::Error::other(format!("cannot find vim.exe on PATH: {e}")))?;
-    let folder = path.parent().unwrap();
-    fs::create_dir_all(folder)?;
-    // Let Vim create the file on write so :q! leaves no placeholder.
-    let status = Command::new(vim)
-        .env_clear()
-        .envs(shell.environment.iter().cloned())
-        .current_dir(folder)
-        .arg("--")
-        .arg(path)
-        .status()?;
-    if !status.success() {
-        return Err(io::Error::other(format!("Vim exited with {status}")));
-    }
-    path.try_exists()
-}
-
-fn edit(shell: &Shell, path: &Path) -> io::Result<()> {
-    let editor = shell
-        .var("VISUAL")
-        .or_else(|| shell.var("EDITOR"))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "notepad.exe".as_ref());
-    let status = Command::new(exec::resolve(shell, editor)?)
-        .arg(path)
-        .current_dir(shell.cwd())
-        .status()?;
-    if !status.success() {
-        return Err(io::Error::other(format!("editor exited with {status}")));
-    }
-    Ok(())
-}
-
-pub(crate) fn run(shell: &Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<i32> {
+pub(crate) fn run(shell: &mut Shell, args: &[OsString], io: &mut ShellIo) -> io::Result<i32> {
     match manage(shell, args, io, confirm, &registration::set) {
         Ok(status) => Ok(status),
         Err(e) => {
@@ -308,7 +272,7 @@ pub(crate) fn run(shell: &Shell, args: &[OsString], io: &mut ShellIo) -> io::Res
 }
 
 fn manage(
-    shell: &Shell,
+    shell: &mut Shell,
     args: &[OsString],
     io: &mut ShellIo,
     confirm: fn(&mut ShellIo, &str) -> io::Result<bool>,
@@ -434,26 +398,29 @@ fn manage(
             scripts.remove(&name);
         }
         _ => {
-            if creating && !create_in_vim(shell, &path)? {
-                io.out(format_args!("No script saved. No settings changed.\n"))?;
-                return Ok(0);
-            }
-            if action == "edit" {
-                if old.is_none() {
-                    fs::create_dir_all(path.parent().unwrap())?;
+            if creating || action == "edit" {
+                fs::create_dir_all(path.parent().unwrap())?;
+                if !creating && old.is_none() {
                     match File::create_new(&path) {
                         Ok(mut f) => f.write_all(TEMPLATE.as_bytes())?,
                         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
                         Err(e) => return Err(e),
                     }
                 }
-                edit(shell, &path)?;
-                if !old.is_some_and(|s| s.enabled) {
-                    io.out(format_args!(
-                        "To approve at sign-in, run startup enable {name}\n"
-                    ))?;
+                let status = editor::open(shell, &path, io)?.status();
+                if status != 0 {
+                    return Ok(status);
+                }
+                if creating && !path.try_exists()? {
+                    io.out(format_args!("No script saved. No settings changed.\n"))?;
                     return Ok(0);
                 }
+            }
+            if action == "edit" && !old.is_some_and(|s| s.enabled) {
+                io.out(format_args!(
+                    "To approve at sign-in, run startup enable {name}\n"
+                ))?;
+                return Ok(0);
             }
             let source = read_script(&path)
                 .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
@@ -533,7 +500,7 @@ mod tests {
     fn approval_review_and_master_switch() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        let shell =
+        let mut shell =
             Shell::with_environment(root.to_owned(), [("APPDATA".into(), root.into())]).unwrap();
         let dir = shell.config_dir().unwrap();
         let default = dir.join(DEFAULT_FILE);
@@ -548,7 +515,7 @@ mod tests {
         let mut invoke = |args: &[&str], answer: bool| {
             let args: Vec<_> = args.iter().map(OsString::from).collect();
             manage(
-                &shell,
+                &mut shell,
                 &args,
                 &mut streams,
                 if answer {

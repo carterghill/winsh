@@ -116,10 +116,14 @@ startup enable     # Read the script and confirm
 startup list       # Check registration and last results
 ~~~
 
-Run `startup add` to name a new script and write it in Vim, or
+Run `startup add` to name a new script and write it in your editor, or
 `startup add ~/scripts/backup.sh` to register an existing file.
 Nothing runs automatically until you opt in. Changed files require approval again.
 See [Windows sign-in scripts](docs/shell.md#windows-sign-in-scripts).
+
+Use `winsh --edit-winshrc`, `winsh --edit-settings` or `winsh --edit-keymap`
+to edit your configuration. New profiles prefer Vim. If your editor is
+unavailable, Winsh offers to set up Vim or Nano and reload your profile.
 
 Run `version` to see your Winsh version. On Windows, run `update` to check
 GitHub for a newer stable release and install it in the terminal. Your windows

@@ -31,3 +31,6 @@ winsh_powerline() {
 
 setopt PROMPT_SUBST
 PROMPT='$(winsh_powerline)'
+
+# Prefer Vim unless an editor was already configured.
+export EDITOR="${EDITOR:-vim}"

@@ -15,9 +15,9 @@ pub(super) const PAGES: &[Page] = &[
         "Manage opt-in .sh scripts at Windows sign-in",
         "startup [list] | startup add [FILE.sh] | startup disable --all\n\
          startup edit|enable|review|disable|remove|run|log [NAME]\n\
-         Omit NAME for %APPDATA%\\winsh\\startup\\startup.sh. Edit uses VISUAL,\n\
-         EDITOR or Notepad. Run startup add to name a new script in the startup\n\
-         folder and edit it in Vim. Save with :wq to review it for sign-in.\n\
+         Omit NAME for %APPDATA%\\winsh\\startup\\startup.sh. Edit and add use\n\
+         EDITOR and offer setup if needed. Run startup add to name a script\n\
+         in the startup folder. Save and quit to review it for sign-in.\n\
          With a path, add keeps the file in place and uses its name without .sh.\n\
          Add, enable and review ask before enabling automatic execution.\n\
          Changed files are skipped until approved again. Review all dependencies.\n\

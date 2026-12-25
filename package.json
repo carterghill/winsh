@@ -4,6 +4,7 @@
   "scripts": {
     "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package-installer.ps1",
     "release": "node scripts/release.mjs",
+    "test:installer": "gh workflow run installer-tests.yml --repo carterghill/winsh",
     "winget": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/winget.ps1"
   }
 }

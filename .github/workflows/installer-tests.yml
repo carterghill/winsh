@@ -1,0 +1,30 @@
+name: Installer tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Install, upgrade and remove (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test published installers
+        shell: pwsh
+        env:
+          WINSH_RUNNER: ${{ runner.environment }}
+        run: ./scripts/test-installer.ps1 -Architecture ${{ matrix.arch }}

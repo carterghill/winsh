@@ -386,6 +386,21 @@ Keep `Cargo.lock` in source control. Once the toolchain and dependencies are
 cached, build without network access using
 `cargo build --workspace --locked --offline`.
 
+### Test published installers
+
+Run `npm run test:installer` with the GitHub CLI signed in (`gh auth login`),
+or select **Actions > Installer tests > Run workflow** on GitHub.
+The command queues a run. Check the [workflow logs](https://github.com/carterghill/winsh/actions/workflows/installer-tests.yml)
+for the results of each architecture.
+
+Each run uses fresh GitHub-hosted Windows machines for x64 and ARM64.
+Both jobs verify GitHub's SHA-256 digests, silently install and remove the
+latest stable release, then install the previous stable version and upgrade
+it to the latest. They check the shell version, terminal executable, Start
+menu shortcut, uninstall registration, user PATH and cleanup after removal.
+The workflow tests published Setup files directly. It does not create a
+branch or release, install anything locally, or submit a WinGet manifest.
+
 ### Prepare a WinGet submission
 
 On Windows with WinGet installed, run `npm run winget` after publishing a

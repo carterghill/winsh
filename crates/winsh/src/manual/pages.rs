@@ -7,7 +7,10 @@ pub(super) const PAGES: &[Page] = &[
         "winsh [-c COMMAND [NAME [ARG ...]] | [--] SCRIPT [ARG ...]]\n\
          winsh --no-rc    Start without reading or creating winshrc\n\
          winsh --utility NAME [ARG ...]\n\
+         winsh --edit-winshrc | --edit-settings | --edit-keymap\n\
          winsh --reset-settings | --reset-keymap | --reset-all\n\n\
+         Edit commands try EDITOR, then VISUAL, then Notepad on Windows or vi\n\
+         on Unix. Missing files start with bundled defaults.\n\n\
          Restore settings.json with --reset-settings, keymap.json with\n\
          --reset-keymap, or both with --reset-all. Winsh prints the path of\n\
          each .bak backup. Your winshrc and command history stay intact.\n\n\
@@ -43,7 +46,7 @@ pub(super) const PAGES: &[Page] = &[
          Edit or remove the welcome block to change or hide the startup message.\n\
          Add aliases on their own lines. See man prompt for prompt formatting.\n\
          Open a new tab to apply changes or source the file to run it again.",
-        "# Edit on Windows\n    notepad.exe \"$APPDATA/winsh/winshrc\"\n    # Add this line to winshrc\n    alias ll='ls -A'\n    # Reload on Windows\n    source \"$APPDATA/winsh/winshrc\"",
+        "winsh --edit-winshrc\n    # Add this line to winshrc\n    alias ll='ls -A'\n    # Reload on Windows\n    source \"$APPDATA/winsh/winshrc\"",
     ),
     page(
         &["prompt"],

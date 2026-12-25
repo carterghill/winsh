@@ -38,7 +38,7 @@ pub fn stop_foreground() {
 
 #[derive(Default)]
 pub(crate) struct Jobs {
-    executable: Option<PathBuf>,
+    pub(crate) executable: Option<PathBuf>,
     pub(crate) interactive: bool,
     pub(crate) last_pid: Option<u32>,
     sequence: u32,

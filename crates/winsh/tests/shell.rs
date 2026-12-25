@@ -267,14 +267,16 @@ fn manual_search_connects_aliases_and_command_lookup() {
 fn help_lists_both_configuration_files() {
     let mut f = Fixture::new();
     assert_eq!(f.run("help").status(), 0);
-    for file in ["winshrc", "settings.json"] {
+    for (file, flag) in [
+        ("winshrc", "--edit-winshrc"),
+        ("settings.json", "--edit-settings"),
+    ] {
         assert!(f.out().contains(&format!("man {file}")));
         assert_eq!(f.run(&format!("help {file}")).status(), 0);
-        assert!(
-            f.out()
-                .contains(&format!("notepad.exe \"$APPDATA/winsh/{file}\""))
-        );
+        assert!(f.out().contains(&format!("winsh {flag}")));
     }
+    assert_eq!(f.run("help terminal").status(), 0);
+    assert!(f.out().contains("winsh --edit-keymap"));
     assert!(f.err().is_empty());
 }
 

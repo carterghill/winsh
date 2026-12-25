@@ -10,6 +10,26 @@ pub struct Config {
     defaults: &'static [u8],
 }
 
+pub const PROFILE: Config = Config {
+    name: "winshrc",
+    defaults: include_bytes!("../winshrc"),
+};
+
+pub fn edit(shell: &winsh::Shell, dir: &Path, config: Config) -> io::Result<i32> {
+    let path = dir.join(config.name);
+    if !path.try_exists()? {
+        fs::create_dir_all(dir)?;
+        let mut temp = NamedTempFile::new_in(dir)?;
+        temp.write_all(config.defaults)?;
+        if let Err(error) = temp.persist_noclobber(&path)
+            && error.error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(error.error);
+        }
+    }
+    shell.open_editor(&path)
+}
+
 pub const SETTINGS: Config = Config {
     name: "settings.json",
     defaults: include_bytes!("../../winsh-terminal/assets/settings.json"),

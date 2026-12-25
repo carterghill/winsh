@@ -354,8 +354,27 @@ Scripts, `winsh -c`, and piped input start with an empty alias table.
 
 If a broken `winshrc` keeps you from reaching the prompt, run `winsh --no-rc`
 from PowerShell or another terminal. Winsh skips reading or creating the file
-for that session. On Windows, run `notepad.exe "$APPDATA/winsh/winshrc"`
+for that session. Run `winsh --edit-winshrc`
 at the recovery prompt, save your changes, then start Winsh normally.
+
+Use `winsh --edit-winshrc`, `winsh --edit-settings` or `winsh --edit-keymap`
+to open `winshrc`, `settings.json` or `keymap.json`. Winsh creates missing
+files from the bundled defaults and leaves existing contents intact.
+If `winsh` is missing from `PATH`, the shell uses its own executable.
+
+For example, add these exports to `winshrc` to prefer Vim and fall back
+to Notepad on Windows.
+
+~~~sh
+export EDITOR=vim
+export VISUAL=notepad.exe
+~~~
+
+Each value is an executable name or path without arguments. The edit commands
+use the calling environment and skip reading `winshrc` themselves. They try
+`EDITOR`, then `VISUAL` if the first editor is unset, blank or fails to launch,
+then `notepad.exe` on Windows or `vi` on Unix. Once an editor starts, Winsh
+waits for it and returns its exit status.
 
 ~~~sh
 alias ll='ls -A'          # Define or replace a shortcut in this session

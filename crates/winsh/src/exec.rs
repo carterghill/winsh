@@ -8,6 +8,41 @@ use std::{
 
 use crate::{Shell, ShellIo, platform};
 
+impl Shell {
+    /// Open a file with the preferred terminal editor, inheriting the console.
+    pub fn open_editor(&self, path: &Path) -> io::Result<i32> {
+        let default = if cfg!(windows) { "notepad.exe" } else { "vi" };
+        let mut failures = Vec::new();
+        for editor in [
+            self.var("EDITOR"),
+            self.var("VISUAL"),
+            Some(OsStr::new(default)),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|name| !name.as_encoded_bytes().trim_ascii().is_empty())
+        {
+            // Treat the entire value as an executable, including spaces in paths.
+            let child = resolve(self, editor).and_then(|program| {
+                Command::new(program)
+                    .arg(path)
+                    .current_dir(self.cwd())
+                    .env_clear()
+                    .envs(self.environment.iter().cloned())
+                    .spawn()
+            });
+            match child {
+                Ok(mut child) => return child.wait().map(platform::exit_status),
+                Err(error) => failures.push(format!("{}: {error}", editor.to_string_lossy())),
+            }
+        }
+        Err(io::Error::other(format!(
+            "cannot launch editor: {}",
+            failures.join(", ")
+        )))
+    }
+}
+
 pub(crate) enum Spawned {
     Running(ChildProcess),
     Complete(i32),
@@ -171,7 +206,29 @@ pub(crate) fn command_path(shell: &Shell, program: &OsStr) -> io::Result<PathBuf
         return lookup(&platform::absolute(&shell.cwd, path)?, path);
     }
 
-    search_path(shell, program, lookup)
+    search_path(shell, program, lookup).or_else(|error| {
+        if error.kind() == io::ErrorKind::NotFound
+            && let Some(path) = winsh_fallback(shell, program)
+        {
+            return Ok(path);
+        }
+        Err(error)
+    })
+}
+
+// Portable terminals launch the shell by absolute path without installing it on PATH.
+fn winsh_fallback(shell: &Shell, program: &OsStr) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let is_winsh =
+        program.eq_ignore_ascii_case("winsh") || program.eq_ignore_ascii_case("winsh.exe");
+    #[cfg(unix)]
+    let is_winsh = program == "winsh";
+    if !is_winsh {
+        return None;
+    }
+    let path = shell.jobs.executable.as_ref()?;
+    executable_file(path).ok()?;
+    Some(path.clone())
 }
 
 fn command_spelling(spelling: &Path, found: &Path) -> PathBuf {
@@ -198,6 +255,11 @@ pub(crate) fn all_command_paths(shell: &Shell, program: &OsStr) -> Vec<PathBuf> 
     } else if !program.is_empty() {
         for spelling in path_entries(shell, program) {
             check(&spelling);
+        }
+        if matches.is_empty()
+            && let Some(path) = winsh_fallback(shell, program)
+        {
+            matches.push(path);
         }
     }
     matches

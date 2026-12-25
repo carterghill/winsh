@@ -43,7 +43,7 @@ pub(super) const PAGES: &[Page] = &[
          Run winsh --reset-settings to restore settings.json, winsh --reset-keymap\n\
          for keymap.json, or winsh --reset-all for both. Winsh saves each existing\n\
          file to a unique .bak file in the same folder and prints its path.",
-        "notepad.exe \"$APPDATA/winsh/settings.json\"\n\n    {\n        \"shell\": { \"autosuggestions\": false },\n        \"terminal\": {\n            \"search_shortcut\": \"ctrl+f\",\n            \"font_size_px\": 16,\n            \"new_tab_directory\": { \"mode\": \"home\" }\n        }\n    }",
+        "winsh --edit-settings\n\n    {\n        \"shell\": { \"autosuggestions\": false },\n        \"terminal\": {\n            \"search_shortcut\": \"ctrl+f\",\n            \"font_size_px\": 16,\n            \"new_tab_directory\": { \"mode\": \"home\" }\n        }\n    }",
     ),
     page(
         &["terminal"],
@@ -59,7 +59,7 @@ pub(super) const PAGES: &[Page] = &[
          zoom shortcuts. Use winsh --reset-all for both files. Winsh prints\n\
          the backup paths so you can undo a reset.\n\
          See man settings.json for appearance and shell autosuggestions.",
-        "cat \"$APPDATA/winsh/keymap.json\"",
+        "winsh --edit-keymap",
     ),
     page(
         &["update"],

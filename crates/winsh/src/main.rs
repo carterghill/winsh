@@ -6,15 +6,16 @@ use std::{
 
 use winsh::{Outcome, Shell, ShellIo, Utility, syntax::parse_script};
 
+mod config;
 mod console;
 mod interactive;
-mod reset;
 
 const HELP: &str = "A native Windows shell with Bash-compatible syntax.
 
 Usage: winsh [--no-rc]
        winsh --help | --version
        winsh --context-menu enable|disable
+       winsh --edit-winshrc | --edit-settings | --edit-keymap
        winsh [--reset-settings | --reset-keymap | --reset-all]
        winsh -c <command> [name [arguments...]]
        winsh [--] <script> [arguments...]
@@ -39,6 +40,10 @@ Options:
   -V, --version Show the version
   --no-rc       Start an interactive shell without reading or creating winshrc
   --context-menu  Add or remove Open in winsh in File Explorer (installed Windows copies)
+  --edit-winshrc    Edit the interactive startup script
+  --edit-settings   Edit settings.json
+  --edit-keymap     Edit keymap.json
+Edits try EDITOR, then VISUAL, then Notepad on Windows or vi on Unix.
   --reset-settings  Restore settings.json
   --reset-keymap    Restore keymap.json
   --reset-all       Restore both files
@@ -62,7 +67,8 @@ enum Mode {
     Command(String, Vec<OsString>),
     Utility(Utility, Vec<OsString>),
     Script(OsString, Vec<OsString>),
-    Reset(&'static [reset::Config]),
+    Edit(config::Config),
+    Reset(&'static [config::Config]),
     Help,
     Version,
 }
@@ -93,9 +99,12 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Mode, &'static str> {
                 _ => return Err("--context-menu expects enable or disable"),
             })
         }
-        Some("--reset-settings") => Mode::Reset(&[reset::SETTINGS]),
-        Some("--reset-keymap") => Mode::Reset(&[reset::KEYMAP]),
-        Some("--reset-all") => Mode::Reset(&[reset::SETTINGS, reset::KEYMAP]),
+        Some("--edit-winshrc") => Mode::Edit(config::PROFILE),
+        Some("--edit-settings") => Mode::Edit(config::SETTINGS),
+        Some("--edit-keymap") => Mode::Edit(config::KEYMAP),
+        Some("--reset-settings") => Mode::Reset(&[config::SETTINGS]),
+        Some("--reset-keymap") => Mode::Reset(&[config::KEYMAP]),
+        Some("--reset-all") => Mode::Reset(&[config::SETTINGS, config::KEYMAP]),
         Some("--utility") => {
             let utility = args
                 .next()
@@ -165,13 +174,6 @@ fn run() -> io::Result<i32> {
                 ));
             }
         }
-        Mode::Reset(files) => {
-            let dir = Shell::new()?.config_dir().ok_or_else(|| {
-                io::Error::other("could not locate the winsh configuration directory")
-            })?;
-            reset::restore(&dir, files)?;
-            return Ok(0);
-        }
         Mode::Help => {
             writeln!(io::stdout(), "winsh {}\n{HELP}", env!("CARGO_PKG_VERSION"))?;
             return Ok(0);
@@ -183,6 +185,19 @@ fn run() -> io::Result<i32> {
         _ => {}
     }
     let mut shell = Shell::new()?;
+    let config_dir = || {
+        shell
+            .config_dir()
+            .ok_or_else(|| io::Error::other("could not locate the winsh configuration directory"))
+    };
+    match mode {
+        Mode::Edit(file) => return config::edit(&shell, &config_dir()?, file),
+        Mode::Reset(files) => {
+            config::restore(&config_dir()?, files)?;
+            return Ok(0);
+        }
+        _ => {}
+    }
     #[cfg(windows)]
     let (mode, reply) = if matches!(mode, Mode::Resume) {
         shell.resume_after_update(console::redirected_stdin()?)?;
@@ -268,6 +283,7 @@ fn run() -> io::Result<i32> {
         Mode::ContextMenu(_)
         | Mode::Utility(..)
         | Mode::JobWorker
+        | Mode::Edit(_)
         | Mode::Reset(_)
         | Mode::Help
         | Mode::Version => {

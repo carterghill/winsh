@@ -254,7 +254,7 @@ struct Tab {
     session: Session,
     title: String,
     text: TextInput,
-    wheel: i32,
+    wheel: (Modifiers, i32),
     copy_notice: CopyNotice,
 }
 
@@ -279,7 +279,7 @@ impl Tab {
             title: session.initial_title(),
             session,
             text: TextInput::default(),
-            wheel: 0,
+            wheel: Default::default(),
             copy_notice: CopyNotice::default(),
         })
     }
@@ -324,6 +324,7 @@ struct State {
     gesture: Option<mouse::Gesture>,
     title_dirty: bool,
     fonts: Fonts,
+    configured_size: f32,
     settings: TerminalSettings,
     settings_file: Option<ConfigFile<TerminalSettings>>,
     keymap: Keymap,
@@ -381,6 +382,7 @@ impl State {
             gesture: None,
             title_dirty: true,
             fonts,
+            configured_size: settings.font.font_size_px,
             settings,
             settings_file,
             keymap,
@@ -579,14 +581,18 @@ impl State {
     }
 
     fn action(&self, code: u16, modifiers: Modifiers) -> Option<Action> {
-        self.keymap
-            .action(code, modifiers, self.settings.search_shortcut)
+        self.keymap.action(code, modifiers, &self.settings)
     }
 
     fn shortcut(&mut self, code: u16, modifiers: Modifiers, repeat: bool, hwnd: HWND) -> bool {
         let Some(action) = self.action(code, modifiers) else {
             return false;
         };
+        self.run_action(action, repeat, 1, hwnd);
+        true
+    }
+
+    fn run_action(&mut self, action: Action, repeat: bool, steps: i32, hwnd: HWND) {
         match action {
             Action::NewTab
             | Action::Find
@@ -601,6 +607,8 @@ impl State {
                     self.error = Some(format!("Could not open a tab.\n\n{error}"));
                 }
             }
+            Action::IncreaseFontSize => self.adjust_font_size(steps),
+            Action::DecreaseFontSize => self.adjust_font_size(-steps),
             Action::CloseTab => self.close(self.active),
             Action::Find => {
                 self.search = Some(search::Search::default());
@@ -653,7 +661,6 @@ impl State {
                 });
             }
         }
-        true
     }
 
     fn terminal_key(
@@ -771,22 +778,44 @@ impl State {
         redraw
     }
 
+    fn adjust_font_size(&mut self, steps: i32) {
+        let size = self.settings.font.font_size_px;
+        let next = (size + steps as f32).clamp(1.0, 256.0);
+        if next != size {
+            let mut font = self.settings.font.clone();
+            font.font_size_px = next;
+            if self.apply_font(&font) {
+                self.settings.font = font;
+            }
+        }
+    }
+
     fn apply_settings(&mut self, update: Result<TerminalSettings, String>) -> bool {
-        let settings = match update {
+        let mut settings = match update {
             Ok(settings) => settings,
             Err(error) => {
                 self.error = Some(error);
                 return false;
             }
         };
-        if self.settings.font == settings.font {
-            self.settings = settings;
+        // Preserve window zoom across unrelated settings edits.
+        let configured_size = settings.font.font_size_px;
+        if configured_size == self.configured_size {
+            settings.font.font_size_px = self.settings.font.font_size_px;
+        }
+        let changed = self.settings.font != settings.font;
+        if changed && !self.apply_font(&settings.font) {
             return false;
         }
-        match Fonts::new(self.dpi, &settings.font) {
+        self.configured_size = configured_size;
+        self.settings = settings;
+        changed
+    }
+
+    fn apply_font(&mut self, font: &settings::FontSettings) -> bool {
+        match Fonts::new(self.dpi, font) {
             Ok(fonts) => {
                 self.fonts = fonts;
-                self.settings = settings;
                 self.resize(self.client_size.0, self.client_size.1);
                 true
             }
@@ -1386,7 +1415,9 @@ unsafe extern "system" fn window_proc(
                         pt,
                         (wparam >> 16) as i16,
                         KeyboardState::read().modifiers(),
+                        hwnd,
                     );
+                    refresh(hwnd, state, true);
                 }
                 0
             }

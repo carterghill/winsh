@@ -261,7 +261,13 @@ pub(super) unsafe fn handle_key(hwnd: HWND, state: *mut State, code: u16, mods: 
                     Some(Action::Paste) => {
                         SendMessageW(edit, WM_PASTE, 0, 0);
                     }
-                    Some(Action::Copy | Action::ScrollPageUp | Action::ScrollPageDown) => {
+                    Some(
+                        Action::Copy
+                        | Action::IncreaseFontSize
+                        | Action::DecreaseFontSize
+                        | Action::ScrollPageUp
+                        | Action::ScrollPageDown,
+                    ) => {
                         return (*state).shortcut(code, mods, false, hwnd);
                     }
                     _ => return false,
@@ -650,7 +656,7 @@ mod tests {
                 x: PADDING,
                 y: state.layout.height + PADDING,
             };
-            state.mouse_wheel(pt, 120, Modifiers::default());
+            state.mouse_wheel(pt, 120, Modifiers::default(), std::ptr::null_mut());
             assert_eq!(grid.lock().unwrap().screen().scrollback(), 2);
             for unit in "text".encode_utf16() {
                 SendMessageW(state.edit, WM_CHAR, unit as WPARAM, 1);

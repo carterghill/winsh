@@ -1,4 +1,4 @@
-use super::settings::{Config, ConfigFile};
+use super::settings::{Config, ConfigFile, TerminalSettings};
 use crate::input::Modifiers;
 use serde::Deserialize;
 use std::{
@@ -25,6 +25,8 @@ pub(super) enum Action {
     Paste,
     ScrollPageUp,
     ScrollPageDown,
+    IncreaseFontSize,
+    DecreaseFontSize,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
@@ -34,6 +36,10 @@ pub(super) struct Chord {
     modifiers: Modifiers,
 }
 
+// Windows virtual key codes occupy a single byte.
+pub(super) const WHEEL_UP: u16 = 0x100;
+pub(super) const WHEEL_DOWN: u16 = 0x101;
+
 impl TryFrom<String> for Chord {
     type Error = String;
 
@@ -42,6 +48,12 @@ impl TryFrom<String> for Chord {
         let mut parts = normalized.rsplit('+').map(str::trim);
         let key = parts.next().unwrap_or_default();
         let code = match key {
+            "plus" | "=" => VK_OEM_PLUS,
+            "minus" | "-" => VK_OEM_MINUS,
+            "add" => VK_ADD,
+            "subtract" => VK_SUBTRACT,
+            "wheelup" => WHEEL_UP,
+            "wheeldown" => WHEEL_DOWN,
             "left" => VK_LEFT,
             "right" => VK_RIGHT,
             "up" => VK_UP,
@@ -104,13 +116,29 @@ impl Keymap {
         ConfigFile::open(path)
     }
 
-    pub fn action(&self, code: u16, modifiers: Modifiers, search: Option<Chord>) -> Option<Action> {
+    pub fn action(
+        &self,
+        code: u16,
+        modifiers: Modifiers,
+        settings: &TerminalSettings,
+    ) -> Option<Action> {
         let chord = Chord { code, modifiers };
         // An existing keymap binding for this key always takes priority.
-        self.0
-            .get(&chord)
-            .copied()
-            .or_else(|| (search == Some(chord)).then_some(Action::Find))
+        self.0.get(&chord).copied().or_else(|| {
+            [
+                (&settings.search_shortcut, Action::Find),
+                (
+                    &settings.increase_font_size_shortcut,
+                    Action::IncreaseFontSize,
+                ),
+                (
+                    &settings.decrease_font_size_shortcut,
+                    Action::DecreaseFontSize,
+                ),
+            ]
+            .into_iter()
+            .find_map(|(keys, action)| keys.contains(&chord).then_some(action))
+        })
     }
 }
 
@@ -133,6 +161,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn multiple_bindings_and_keymap_overrides() {
+        assert_eq!(
+            TerminalSettings::parse(TerminalSettings::STARTER).unwrap(),
+            TerminalSettings::default()
+        );
+        let settings = TerminalSettings::parse(
+            r#"{"terminal":{
+            "increase_font_size_shortcut":["alt+wheelup","ctrl+i"],
+            "decrease_font_size_shortcut":null,
+            "search_shortcut":["ctrl+f","ctrl+s"]
+        }}"#,
+        )
+        .unwrap();
+        let map = Keymap::parse(r#"{"ctrl+wheelup":"decrease_font_size"}"#).unwrap();
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        let alt = Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            map.action(WHEEL_UP, alt, &settings),
+            Some(Action::IncreaseFontSize)
+        );
+        assert_eq!(
+            map.action(VK_I, ctrl, &settings),
+            Some(Action::IncreaseFontSize)
+        );
+        assert_eq!(
+            map.action(WHEEL_UP, ctrl, &settings),
+            Some(Action::DecreaseFontSize)
+        );
+        assert_eq!(map.action(VK_OEM_PLUS, ctrl, &settings), None);
+        assert_eq!(map.action(WHEEL_DOWN, ctrl, &settings), None);
+        assert_eq!(map.action(VK_S, ctrl, &settings), Some(Action::Find));
+    }
+
+    #[test]
     fn only_the_unmodified_dev_keymap_loses_the_old_find_binding() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("keymap.json");
@@ -147,17 +215,23 @@ mod tests {
             "\n  \"ctrl+shift+f\": \"find\",\n  \"ctrl+shift+c\":",
         );
         fs::write(&path, previous).unwrap();
-        assert_eq!(open().action(VK_F, chord, None), None);
+        assert_eq!(
+            open().action(VK_F, chord, &TerminalSettings::default()),
+            None
+        );
         assert_eq!(fs::read_to_string(&path).unwrap(), Keymap::STARTER);
         let custom = r#"{"ctrl+shift+f":"copy","ctrl+shift+g":"find"}"#;
         fs::write(&path, custom).unwrap();
         let map = open();
-        let search = Some(Chord {
-            code: VK_F,
-            modifiers: chord,
-        });
-        assert_eq!(map.action(VK_F, chord, search), Some(Action::Copy));
-        assert_eq!(map.action(VK_G, chord, search), Some(Action::Find));
+        let settings = TerminalSettings {
+            search_shortcut: vec![Chord {
+                code: VK_F,
+                modifiers: chord,
+            }],
+            ..TerminalSettings::default()
+        };
+        assert_eq!(map.action(VK_F, chord, &settings), Some(Action::Copy));
+        assert_eq!(map.action(VK_G, chord, &settings), Some(Action::Find));
         assert_eq!(fs::read_to_string(&path).unwrap(), custom);
     }
 }

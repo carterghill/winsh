@@ -48,17 +48,54 @@ pub(super) struct TerminalSettings {
     #[serde(flatten)]
     pub font: FontSettings,
     pub new_tab_directory: NewTabDirectory,
-    pub search_shortcut: Option<Chord>,
+    #[serde(deserialize_with = "shortcuts")]
+    pub search_shortcut: Vec<Chord>,
+    #[serde(deserialize_with = "shortcuts")]
+    pub increase_font_size_shortcut: Vec<Chord>,
+    #[serde(deserialize_with = "shortcuts")]
+    pub decrease_font_size_shortcut: Vec<Chord>,
+}
+
+fn shortcuts<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Chord>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Bindings {
+        One(String),
+        Many(Vec<String>),
+    }
+    let keys = match Option::<Bindings>::deserialize(input)? {
+        None => Vec::new(),
+        Some(Bindings::One(key)) => vec![key],
+        Some(Bindings::Many(keys)) => keys,
+    };
+    keys.into_iter()
+        .map(Chord::try_from)
+        .collect::<Result<_, _>>()
+        .map_err(serde::de::Error::custom)
 }
 
 impl Default for TerminalSettings {
     fn default() -> Self {
+        let bindings = |keys: &[&str]| {
+            keys.iter()
+                .map(|key| Chord::try_from((*key).to_owned()).expect("valid default shortcut"))
+                .collect()
+        };
         Self {
             font: FontSettings::default(),
             new_tab_directory: NewTabDirectory::default(),
-            search_shortcut: Some(
-                Chord::try_from("ctrl+f".to_owned()).expect("valid search shortcut"),
-            ),
+            search_shortcut: bindings(&["ctrl+f"]),
+            increase_font_size_shortcut: bindings(&[
+                "ctrl+plus",
+                "ctrl+shift+plus",
+                "ctrl+add",
+                "ctrl+wheelup",
+            ]),
+            decrease_font_size_shortcut: bindings(&[
+                "ctrl+minus",
+                "ctrl+subtract",
+                "ctrl+wheeldown",
+            ]),
         }
     }
 }

@@ -4,6 +4,8 @@
   },
   "terminal": {
     "search_shortcut": "ctrl+f",
+    "increase_font_size_shortcut": ["ctrl+plus", "ctrl+shift+plus", "ctrl+add", "ctrl+wheelup"],
+    "decrease_font_size_shortcut": ["ctrl+minus", "ctrl+subtract", "ctrl+wheeldown"],
     "font_family": "Cascadia Mono",
     "font_size_px": 14,
     "new_tab_directory": { "mode": "current" }

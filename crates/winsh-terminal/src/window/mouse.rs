@@ -61,12 +61,34 @@ impl State {
         )
     }
 
-    pub(super) fn mouse_wheel(&mut self, pt: POINT, delta: i16, modifiers: Modifiers) {
-        let remainder = &mut self.current_mut().wheel;
+    pub(super) fn mouse_wheel(
+        &mut self,
+        pt: POINT,
+        delta: i16,
+        modifiers: Modifiers,
+        hwnd: super::HWND,
+    ) {
+        let (previous, remainder) = &mut self.current_mut().wheel;
+        if *previous != modifiers {
+            *previous = modifiers;
+            *remainder = 0;
+        }
         *remainder += i32::from(delta);
         let ticks = *remainder / WHEEL_DELTA as i32;
         *remainder %= WHEEL_DELTA as i32;
-        if ticks == 0 || self.track_gesture(pt, ticks * LINES_PER_NOTCH, false) {
+        if ticks == 0 {
+            return;
+        }
+        let code = if ticks > 0 {
+            super::keymap::WHEEL_UP
+        } else {
+            super::keymap::WHEEL_DOWN
+        };
+        if let Some(action) = self.action(code, modifiers) {
+            self.run_action(action, false, ticks.abs(), hwnd);
+            return;
+        }
+        if self.track_gesture(pt, ticks * LINES_PER_NOTCH, false) {
             return;
         }
 
@@ -466,6 +488,54 @@ mod tests {
     }
 
     #[test]
+    fn font_shortcuts_resize_the_grid_and_preserve_zoom_until_size_changes() {
+        use super::super::settings::{Config, TerminalSettings};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+
+        let mut state = drag_state(Terminal::new(30, 100));
+        state.resize(900, 600);
+        let original = state.size;
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        let hwnd = std::ptr::null_mut();
+        let pt = POINT::default();
+        let half = WHEEL_DELTA as i16 / 2;
+        state.mouse_wheel(pt, half, Modifiers::default(), hwnd);
+        state.mouse_wheel(pt, half, ctrl, hwnd);
+        assert_eq!(state.settings.font.font_size_px, 14.0);
+        state.mouse_wheel(pt, half * 3, ctrl, hwnd);
+        assert_eq!(state.settings.font.font_size_px, 16.0);
+        assert!(state.size.0 < original.0);
+        state.mouse_wheel(pt, -half * 2, ctrl, hwnd);
+        assert_eq!(state.settings.font.font_size_px, 15.0);
+        for key in [VK_OEM_PLUS, VK_ADD, VK_OEM_MINUS, VK_SUBTRACT] {
+            assert!(state.shortcut(key, ctrl, true, hwnd));
+        }
+        assert_eq!(state.settings.font.font_size_px, 15.0);
+        assert!(state.shortcut(
+            VK_OEM_PLUS,
+            Modifiers {
+                shift: true,
+                ..ctrl
+            },
+            false,
+            hwnd
+        ));
+        state.apply_settings(
+            TerminalSettings::parse(r#"{"terminal":{"search_shortcut":null}}"#)
+                .map_err(|e| e.to_string()),
+        );
+        assert_eq!(state.settings.font.font_size_px, 16.0);
+        state.apply_settings(
+            TerminalSettings::parse(r#"{"terminal":{"font_size_px":18}}"#)
+                .map_err(|e| e.to_string()),
+        );
+        assert_eq!(state.settings.font.font_size_px, 18.0);
+    }
+
+    #[test]
     fn wheel_drag_tracks_the_text_under_the_pointer_across_scrollback() {
         let mut grid = Terminal::new(3, 5);
         grid.process("a0\r\n界1\r\nc2\r\nd3\r\ne4\r\nf5\r\ng6\r\nh7\r\ni8".as_bytes());
@@ -485,7 +555,7 @@ mod tests {
         assert_eq!(terminal.lock().unwrap().copy_contents(), "4\nf");
 
         // The pointer stays put, but it now falls on the second cell of 界.
-        state.mouse_wheel(upper, wheel, Modifiers::default());
+        state.mouse_wheel(upper, wheel, Modifiers::default(), std::ptr::null_mut());
         {
             let grid = terminal.lock().unwrap();
             assert_eq!(grid.copy_contents(), "1\nc2\nd3\ne4\nf");
@@ -494,18 +564,23 @@ mod tests {
         }
         // The last notch moves just one row. Reverse through the anchor and
         // use the wheel event's new pointer position without a mouse move.
-        state.mouse_wheel(upper, wheel, Modifiers::default());
+        state.mouse_wheel(upper, wheel, Modifiers::default(), std::ptr::null_mut());
         assert_eq!(
             terminal.lock().unwrap().copy_contents(),
             "0\n界1\nc2\nd3\ne4\nf"
         );
-        state.mouse_wheel(lower, -2 * wheel, Modifiers::default());
+        state.mouse_wheel(
+            lower,
+            -2 * wheel,
+            Modifiers::default(),
+            std::ptr::null_mut(),
+        );
         assert_eq!(terminal.lock().unwrap().copy_contents(), "5\ng6\nh7\ni");
         state.update_gesture(middle, false);
         state.update_gesture(middle, true);
         assert_eq!(terminal.lock().unwrap().copy_contents(), "5\ng6\nh");
         assert!(state.gesture.is_none());
-        state.mouse_wheel(middle, wheel, Modifiers::default());
+        state.mouse_wheel(middle, wheel, Modifiers::default(), std::ptr::null_mut());
         assert!(!terminal.lock().unwrap().has_selection());
     }
 
@@ -523,9 +598,9 @@ mod tests {
         };
         let half = WHEEL_DELTA as i16 / 2;
         assert!(state.begin_gesture(pointer));
-        state.mouse_wheel(pointer, half, Modifiers::default());
+        state.mouse_wheel(pointer, half, Modifiers::default(), std::ptr::null_mut());
         assert!(!terminal.lock().unwrap().has_selection());
-        state.mouse_wheel(pointer, half, Modifiers::default());
+        state.mouse_wheel(pointer, half, Modifiers::default(), std::ptr::null_mut());
         assert_eq!(terminal.lock().unwrap().copy_contents(), "4\nf5\ng6\nh");
 
         let shift = Modifiers {

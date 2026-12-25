@@ -189,9 +189,9 @@ example, change `"ctrl+right": "next_tab"` to `"ctrl+j": "next_tab"` and save.
 Ctrl+J will switch tabs immediately in open windows. An invalid edit keeps the
 last working bindings active. [Default keymap](../crates/winsh-terminal/assets/keymap.json)
 
-Winsh checks `keymap.json` first, then `terminal.search_shortcut` in
-`settings.json`. Unbound keys go to the hosted program. You can add extra
-search bindings to the keymap with the `find` action.
+Winsh checks `keymap.json` first, then the shortcuts in `settings.json`.
+Several combinations can map to the same action, including `find`,
+`increase_font_size` and `decrease_font_size`. Unbound keys go to the hosted program.
 
 Applications can opt into the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
 Winsh supports disambiguating modified keys, reporting repeats and releases,
@@ -217,7 +217,8 @@ share a representation. [Microsoft's ConPTY keyboard protocol](https://github.co
 Key names are case-insensitive. Combine `ctrl` (or `control`), `alt`, and
 `shift` in any order before the key. Supported keys are letters A–Z, digits
 0–9, F1–F12, the four arrows, Home, End, PageUp, PageDown, Tab, Insert,
-Delete, Backspace, Enter, Space, and Escape. Word actions send Alt+Left or
+Delete, Backspace, Enter, Space, Escape, `plus`, `minus`, `add` and `subtract`
+(numeric keypad), `wheelup` and `wheeldown`. Word actions send Alt+Left or
 Alt+Right to the hosted program, which handles movement in its own editor.
 
 ## Terminal settings
@@ -232,12 +233,23 @@ beside `winshrc`. Open windows apply saved changes automatically.
   },
   "terminal": {
     "search_shortcut": "ctrl+f",
+    "increase_font_size_shortcut": ["ctrl+plus", "ctrl+shift+plus", "ctrl+add", "ctrl+wheelup"],
+    "decrease_font_size_shortcut": ["ctrl+minus", "ctrl+subtract", "ctrl+wheeldown"],
     "font_family": "Cascadia Mono",
     "font_size_px": 14,
     "new_tab_directory": { "mode": "current" }
   }
 }
 ~~~
+
+Ctrl+mouse wheel and Ctrl+Plus/Minus change text size by one pixel per
+notch or keypress across all tabs in the current window. Ctrl+= also works.
+Set `terminal.font_size_px` (1 to 256, default 14) to change the saved size.
+Changing this setting also resets zoom in open windows.
+
+Each shortcut setting accepts one combination, an array of combinations,
+or `null` to disable it. An array replaces the defaults for that action.
+Existing files inherit defaults for omitted entries.
 
 Set `terminal.search_shortcut` to a key combination such as `"ctrl+shift+f"`
 to move search to another shortcut, or to `null` to disable the default

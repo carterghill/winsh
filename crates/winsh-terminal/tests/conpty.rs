@@ -464,7 +464,19 @@ fn winsh_new_profile_and_custom_prompt_in_a_live_terminal() {
     h.enter(
         "label() { printf 'folder-%s' '%1~'; }; PS1='%F{cyan}$(label)%f [%?]> '; cd src; false",
     );
-    h.wait_for("\nfolder-src [1]>");
+    // A long Git branch can wrap the preceding command onto a row starting with 'f'.
+    h.wait_for_screen("cyan folder-src [1]> prompt", |screen| {
+        screen
+            .rows(0, screen.size().1)
+            .enumerate()
+            .any(|(row, line)| {
+                line.starts_with("folder-src [1]>")
+                    && matches!(
+                        screen.cell(row as u16, 0).unwrap().fgcolor(),
+                        vt100::Color::Idx(6 | 14)
+                    )
+            })
+    });
     assert_eq!(
         h.terminal.lock().unwrap().reported_directory(),
         Some(env::current_dir().unwrap().join("src").as_path())
@@ -473,17 +485,6 @@ fn winsh_new_profile_and_custom_prompt_in_a_live_terminal() {
         h.terminal.lock().unwrap().take_title().as_deref(),
         Some("src")
     );
-    {
-        let terminal = h.terminal.lock().unwrap();
-        let screen = terminal.screen();
-        let row = (0..screen.size().0)
-            .find(|&r| screen.cell(r, 0).unwrap().contents() == "f")
-            .unwrap();
-        assert!(matches!(
-            screen.cell(row, 0).unwrap().fgcolor(),
-            vt100::Color::Idx(6 | 14)
-        ));
-    }
     // Edit in the middle of a line following a colored prompt.
     h.session.write(b"echo ac\x1b[Db\r".to_vec()).unwrap();
     h.wait_for("\nabc\nfolder-src [0]>");

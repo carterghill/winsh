@@ -21,6 +21,8 @@ jobs:
           persist-credentials: false
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Test release version changes
+        run: node --test scripts/workspace-version.test.mjs
       - name: Run Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Build the shell and terminal for integration tests

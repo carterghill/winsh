@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { prompt } from './release-prompt.mjs';
+import { workspaceVersion } from './workspace-version.mjs';
 
 function git(...args) {
     return execFileSync('git', args, {
@@ -24,9 +25,7 @@ async function release() {
     if (ahead) throw new Error(`Integrate these branches into ${branch} before releasing:\n${ahead}`);
 
     const manifest = readFileSync('Cargo.toml', 'utf8');
-    const versionLine = /^(\[workspace\.package\]\s+version = ")(\d+\.\d+\.\d+)"/m;
-    const current = manifest.match(versionLine)?.[2];
-    if (!current) throw new Error('Cannot find the Cargo workspace version.');
+    const { current, withVersion } = workspaceVersion(manifest);
     console.log(`This will create a release commit and push ${branch} and release to origin.`);
     const { version, notes } = await prompt(current);
 
@@ -40,7 +39,7 @@ async function release() {
         // A retry needs a new push to trigger the workflow.
         git(...commit, '--allow-empty');
     } else {
-        writeFileSync('Cargo.toml', manifest.replace(versionLine, (_, prefix) => `${prefix}${version}"`));
+        writeFileSync('Cargo.toml', withVersion(version));
         execFileSync('cargo', ['update', '-p', 'winsh', '-p', 'winsh-terminal'], { stdio: 'inherit' });
         git(...commit, '--', 'Cargo.toml', 'Cargo.lock');
     }

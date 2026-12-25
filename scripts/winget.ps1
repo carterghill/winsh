@@ -1,6 +1,7 @@
 param(
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')]
-    [string]$Version
+    [string]$Version,
+    [string]$InstallerDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,12 +10,16 @@ Set-Location (Join-Path $PSScriptRoot '..')
 
 $repo = 'carterghill/winsh'
 $homePage = "https://github.com/$repo"
-$endpoint = if ($Version) { "tags/v$Version" } else { 'latest' }
-$release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/$endpoint"
-if ($release.draft -or $release.prerelease -or $release.tag_name -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
-    throw 'Expected a published stable release tagged vX.Y.Z.'
+if ($InstallerDirectory) {
+    if (!$Version) { throw 'Specify -Version when generating from built installers.' }
+} else {
+    $endpoint = if ($Version) { "tags/v$Version" } else { 'latest' }
+    $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/$endpoint"
+    if ($release.draft -or $release.prerelease -or $release.tag_name -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
+        throw 'Expected a published stable release tagged vX.Y.Z.'
+    }
+    $Version = $Matches[1]
 }
-$Version = $Matches[1]
 $id = 'carterghill.winsh'
 $schema = '1.10.0'
 $header = @"
@@ -22,11 +27,13 @@ PackageIdentifier: $id
 PackageVersion: $Version
 "@
 
-# Check the public downloads independently of the local build and GitHub API.
-$installers = foreach ($arch in 'amd64', 'arm64') {
-    $name = "winsh-$Version-$arch-setup.exe"
+function Get-InstallerHash($name, $url) {
+    # During release, hash the same files gh will upload before the tag exists.
+    if ($InstallerDirectory) {
+        $file = Join-Path $InstallerDirectory $name
+        return (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    }
     $asset = @($release.assets | Where-Object name -CEQ $name)
-    $url = "$homePage/releases/download/v$Version/$name"
     if ($asset.Count -ne 1 -or $asset[0].browser_download_url -cne $url) {
         throw "Missing or unexpected asset URL for $name"
     }
@@ -36,10 +43,17 @@ $installers = foreach ($arch in 'amd64', 'arm64') {
         if ($LASTEXITCODE -ne 0) { throw "Download failed for $name" }
         $hash = (Get-FileHash -LiteralPath $temp.FullName -Algorithm SHA256).Hash
         if ("sha256:$hash" -ne $asset[0].digest) { throw "Missing or mismatched GitHub digest for $name" }
-        Write-Host "$name SHA256 $hash"
+        return $hash
     } finally {
         Remove-Item -LiteralPath $temp.FullName
     }
+}
+
+$installers = foreach ($arch in 'amd64', 'arm64') {
+    $name = "winsh-$Version-$arch-setup.exe"
+    $url = "$homePage/releases/download/v$Version/$name"
+    $hash = Get-InstallerHash $name $url
+    Write-Host "$name SHA256 $hash"
     $architecture = if ($arch -eq 'amd64') { 'x64' } else { 'arm64' }
     @"
 - Architecture: $architecture

@@ -353,6 +353,10 @@ on the release commit. If any check fails, GitHub Actions skips packaging
 and publishing. Once the checks pass, it builds both installers and the
 matching standalone executables for in-place updates and publishes them
 under `vX.Y.Z`, using the commit body as the release description.
+Before publishing, the workflow generates and validates the WinGet manifests
+using the release version and SHA-256 hashes of both new installers. The
+release includes `winsh-X.Y.Z-winget.zip` with the versioned `manifests/`
+tree. Submission to the WinGet community repository remains a separate step.
 
 To run the same checks locally on Windows, install Git for Windows, Node.js
 and native Vim. Make sure `node.exe` and `vim.exe` are on PATH. Adjust the
@@ -412,8 +416,9 @@ branch or release, install anything locally, or submit a WinGet manifest.
 
 ### Prepare a WinGet submission
 
-On Windows with WinGet installed, run `npm run winget` after publishing a
-stable GitHub release. To select a specific release, run
+Extract the release's WinGet ZIP, or regenerate the YAML files locally from
+the published installers. On Windows with WinGet installed, run
+`npm run winget` for the latest stable release. To select a specific release, run
 `npm run winget -- 0.2.0`. The script downloads both public Setup files,
 checks their SHA-256 hashes against GitHub's release digests, and runs
 `winget validate` on the three generated YAML files in

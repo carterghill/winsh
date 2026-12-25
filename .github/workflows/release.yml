@@ -35,6 +35,11 @@ jobs:
         run: rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
       - name: Build AMD64 and ARM64 installers
         run: npm run build
+      - name: Generate and validate WinGet manifests
+        run: |
+          npm run winget -- $env:VERSION -InstallerDirectory dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Compress-Archive -Path dist/winget/manifests -DestinationPath "dist/winsh-$env:VERSION-winget.zip"
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,4 +51,5 @@ jobs:
             "dist/winsh-$env:VERSION-arm64.exe" `
             "dist/winsh-terminal-$env:VERSION-amd64.exe" `
             "dist/winsh-terminal-$env:VERSION-arm64.exe" `
-            "dist/winsh-$env:VERSION-arm64-setup.exe"
+            "dist/winsh-$env:VERSION-arm64-setup.exe" `
+            "dist/winsh-$env:VERSION-winget.zip"

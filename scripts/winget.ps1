@@ -69,7 +69,8 @@ PublisherUrl: https://github.com/carterghill
 PublisherSupportUrl: $homePage/issues
 PackageName: winsh
 PackageUrl: $homePage
-License: Unspecified
+License: MIT
+LicenseUrl: $homePage/blob/master/LICENSE
 ShortDescription: Native Windows shell and terminal with support for a subset of Bash syntax.
 Moniker: winsh
 Tags:
@@ -101,4 +102,4 @@ ManifestVersion: $schema
 Write-Host "Validating $folder"
 winget.exe validate --manifest $folder
 if ($LASTEXITCODE -ne 0) { throw 'WinGet validation failed.' }
-Write-Warning 'Draft only. Confirm the license and test installation and removal before submission.'
+Write-Host 'Validated locally. No manifest was submitted.'

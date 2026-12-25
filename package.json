@@ -1,6 +1,7 @@
 {
   "name": "winsh",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package-installer.ps1",
     "release": "node scripts/release.mjs",

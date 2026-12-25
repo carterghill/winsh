@@ -14,6 +14,11 @@ control. See [background jobs and job control](docs/shell.md#background-jobs-and
 for a Windows example.
 It implements a documented subset of Bash syntax on Windows.
 
+## License
+
+Winsh is available under the [MIT License](LICENSE). Third-party components
+retain their own licenses and copyright notices.
+
 ## Try it
 
 Run the Windows installer for your PC (AMD64 or ARM64). Setup adds a Start
@@ -415,9 +420,8 @@ checks their SHA-256 hashes against GitHub's release digests, and runs
 `dist/winget/manifests/c/carterghill/winsh/<version>`. It does not install
 winsh or submit anything. Regenerating a version overwrites its YAML files.
 
-Before submitting `carterghill.winsh` for the first time, confirm the
-publisher and replace `License: Unspecified` in [the generator](scripts/winget.ps1)
-with the project's license. Regenerate the manifests after editing.
+Before submitting `carterghill.winsh`, check that the generated
+`LicenseUrl` opens the [MIT License](LICENSE) on GitHub.
 
 1. Copy the version directory into the same path under `manifests/` in a
    fork of [winget-pkgs](https://github.com/microsoft/winget-pkgs).

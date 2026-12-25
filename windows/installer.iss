@@ -56,6 +56,7 @@ Root: HKCU; Subkey: "{#VerbKey}\command"; ValueType: string; ValueData: """{app}
 Source: "..\target\{#RustTarget}\release\winsh.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\{#RustTarget}\release\winsh-terminal.exe"; DestDir: "{app}"; Flags: ignoreversion
 #endif
+Source: "..\LICENSE"; DestDir: "{app}\licenses"; DestName: "LICENSE-winsh.txt"; Flags: ignoreversion
 Source: "..\crates\winsh\src\utilities\ls\LICENSE-eza.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\crates\winsh-terminal\assets\LICENSE-Nerd-Fonts.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "conpty\LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "LICENSE-ConPTY.txt"; Flags: ignoreversion

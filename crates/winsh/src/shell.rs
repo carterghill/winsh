@@ -195,8 +195,8 @@ impl Shell {
             });
         root.map(|p| p.join("winsh"))
     }
-    /// Load interactive defaults and the user's startup script, seeding it on first use.
-    pub fn load_interactive_profile(&mut self, io: &mut ShellIo) -> io::Result<Outcome> {
+    /// Initialize an interactive session without touching winshrc.
+    pub fn load_interactive_defaults(&mut self, io: &mut ShellIo) -> io::Result<()> {
         #[cfg(windows)]
         platform::windows_path::refresh(self, None);
         self.options.interactive_parameters = true;
@@ -205,11 +205,16 @@ impl Shell {
         }
         self.set_var("PS2", "> ".into());
         self.run("alias ls='ls --color --icons --directories-first'", io)?;
+        self.set_var("PS1", "%d $ ".into());
+        Ok(())
+    }
+
+    /// Load interactive defaults and the user's startup script, seeding it on first use.
+    pub fn load_interactive_profile(&mut self, io: &mut ShellIo) -> io::Result<Outcome> {
+        self.load_interactive_defaults(io)?;
         if let Some(path) = self.config_dir().map(|dir| dir.join("winshrc")) {
             match crate::prompt::ensure_profile(&path) {
                 Ok(()) => {
-                    // Profiles from before prompt configuration keep the original default.
-                    self.set_var("PS1", "%d $ ".into());
                     return crate::language_builtins::dispatch(
                         self,
                         "source",

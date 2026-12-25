@@ -79,6 +79,10 @@ impl Harness {
     }
 
     fn shell_with_profile(history: &Path, appdata: &Path) -> Self {
+        Self::shell_with_options(history, appdata, "")
+    }
+
+    fn shell_with_options(history: &Path, appdata: &Path, options: &str) -> Self {
         let shell = Path::new(env!("CARGO_BIN_EXE_winsh-terminal")).with_file_name("winsh.exe");
         assert!(
             shell.is_file(),
@@ -88,9 +92,9 @@ impl Harness {
         // Isolate this child from the developer's history and startup script.
         let args = [
             OsString::from("-c"),
-            OsString::from(
-                r#"WINSH_HISTORY_FILE="$1" APPDATA="$3" USERNAME=tester HOST=workstation.example "$2""#,
-            ),
+            OsString::from(format!(
+                r#"WINSH_HISTORY_FILE="$1" APPDATA="$3" USERNAME=tester HOST=workstation.example "$2" {options}"#,
+            )),
             OsString::from("test"),
             history.into(),
             shell.clone().into(),
@@ -429,6 +433,21 @@ fn winsh_interactive_ls_uses_profile_icons_colors_and_a_column_major_grid() {
     h.wait_for("\nDownloads\nPictures\nPublic\naaa.log\nzzz.log");
     h.enter("exit 0");
     h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_no_rc_skips_a_profile_that_exits() {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let profile = tmp.path().join("winsh/winshrc");
+    std::fs::create_dir(profile.parent().unwrap()).unwrap();
+    std::fs::write(&profile, "exit 42\n").unwrap();
+    let h = Harness::shell_with_options(Path::new(""), tmp.path(), "--no-rc");
+    wait_for_prompt(&h);
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+    assert_eq!(std::fs::read_to_string(profile).unwrap(), "exit 42\n");
+    Harness::shell_with_profile(Path::new(""), tmp.path()).wait_for_exit(42);
 }
 
 #[test]

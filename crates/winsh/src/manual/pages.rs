@@ -5,6 +5,7 @@ pub(super) const PAGES: &[Page] = &[
         &["winsh"],
         "Start the shell, run scripts or invoke a bundled utility",
         "winsh [-c COMMAND [NAME [ARG ...]] | [--] SCRIPT [ARG ...]]\n\
+         winsh --no-rc    Start without reading or creating winshrc\n\
          winsh --utility NAME [ARG ...]\n\
          winsh --reset-settings | --reset-keymap | --reset-all\n\n\
          Restore settings.json with --reset-settings, keymap.json with\n\
@@ -38,6 +39,7 @@ pub(super) const PAGES: &[Page] = &[
         "Winsh runs this script when you open an interactive shell. Scripts and\n\
          winsh -c skip it. On Windows, edit %APPDATA%\\winsh\\winshrc. On Unix, use\n\
          $XDG_CONFIG_HOME/winsh/winshrc or ~/.config/winsh/winshrc.\n\n\
+         If startup fails, run winsh --no-rc to skip winshrc for one session.\n\
          Edit or remove the welcome block to change or hide the startup message.\n\
          Add aliases on their own lines. See man prompt for prompt formatting.\n\
          Open a new tab to apply changes or source the file to run it again.",

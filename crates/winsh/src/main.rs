@@ -12,7 +12,8 @@ mod reset;
 
 const HELP: &str = "A native Windows shell with Bash-compatible syntax.
 
-Usage: winsh [--help | --version]
+Usage: winsh [--no-rc]
+       winsh --help | --version
        winsh [--reset-settings | --reset-keymap | --reset-all]
        winsh -c <command> [name [arguments...]]
        winsh [--] <script> [arguments...]
@@ -35,6 +36,7 @@ Options:
   -c            Execute a command string and exit
   -h, --help    Show this help
   -V, --version Show the version
+  --no-rc       Start an interactive shell without reading or creating winshrc
   --reset-settings  Restore settings.json
   --reset-keymap    Restore keymap.json
   --reset-all       Restore both files
@@ -46,7 +48,9 @@ or append & to start a background job. Manage jobs with jobs, fg, bg, stop, kill
 or wait. See docs/shell.md for details.";
 
 enum Mode {
-    Input,
+    Input {
+        no_rc: bool,
+    },
     JobWorker,
     #[cfg(windows)]
     Resume,
@@ -60,9 +64,11 @@ enum Mode {
     Version,
 }
 
-fn options(mut args: impl Iterator<Item = OsString>) -> Result<Mode, &'static str> {
+fn options(args: impl Iterator<Item = OsString>) -> Result<Mode, &'static str> {
+    let mut args = args.peekable();
+    let no_rc = args.next_if(|arg| arg == "--no-rc").is_some();
     let Some(first) = args.next() else {
-        return Ok(Mode::Input);
+        return Ok(Mode::Input { no_rc });
     };
     let mode = match first.to_str() {
         Some("--job-worker") => Mode::JobWorker,
@@ -100,7 +106,7 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Mode, &'static st
         Some("--") => {
             return Ok(match args.next() {
                 Some(file) => Mode::Script(file, args.collect()),
-                None => Mode::Input,
+                None => Mode::Input { no_rc },
             });
         }
         Some(arg) if arg.starts_with('-') => return Err("unsupported option; see --help"),
@@ -154,7 +160,10 @@ fn run() -> io::Result<i32> {
     #[cfg(windows)]
     let (mode, reply) = if matches!(mode, Mode::Resume) {
         shell.resume_after_update(console::redirected_stdin()?)?;
-        (Mode::Input, Some(console::resume_terminal()?))
+        (
+            Mode::Input { no_rc: true },
+            Some(console::resume_terminal()?),
+        )
     } else {
         (mode, None)
     };
@@ -200,7 +209,7 @@ fn run() -> io::Result<i32> {
             let source = source.trim_start_matches('\u{feff}').replace("\r\n", "\n");
             Ok(shell.run(&source, &mut streams)?.status())
         }
-        Mode::Input => {
+        Mode::Input { no_rc } => {
             let input = interactive::Input::new(interactive, &mut shell)?;
             if interactive {
                 shell.enable_interactive_jobs();
@@ -210,10 +219,14 @@ fn run() -> io::Result<i32> {
                         "winsh: Windows integration update failed: {error}. Will retry on next launch."
                     );
                 }
-                if reply.is_none()
-                    && let Outcome::Exit(status) = shell.load_interactive_profile(&mut streams)?
-                {
-                    return shell.finish(status, &mut streams);
+                if reply.is_none() {
+                    if no_rc {
+                        shell.load_interactive_defaults(&mut streams)?;
+                    } else if let Outcome::Exit(status) =
+                        shell.load_interactive_profile(&mut streams)?
+                    {
+                        return shell.finish(status, &mut streams);
+                    }
                 }
             }
             if interactive && let Ok(label) = env::var("WINSH_DEV_BUILD") {

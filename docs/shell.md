@@ -313,6 +313,11 @@ startup file with two prompt examples. It preserves existing startup files.
 You can also add aliases, functions, and exports here.
 Scripts, `winsh -c`, and piped input start with an empty alias table.
 
+If a broken `winshrc` keeps you from reaching the prompt, run `winsh --no-rc`
+from PowerShell or another terminal. Winsh skips reading or creating the file
+for that session. On Windows, run `notepad.exe "$APPDATA/winsh/winshrc"`
+at the recovery prompt, save your changes, then start Winsh normally.
+
 ~~~sh
 alias ll='ls -A'          # Define or replace a shortcut in this session
 alias ll                  # Print its definition

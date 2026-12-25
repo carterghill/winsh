@@ -272,7 +272,18 @@ fn glyph_ink(dc: HDC, glyph: u32, flags: u32) -> Option<Ink> {
     })
 }
 
-struct Font(HFONT);
+pub(super) struct Font(pub(super) HFONT);
+
+impl Font {
+    pub(super) fn ui(dpi: u32, size: i32, semibold: bool) -> io::Result<Self> {
+        let face = if semibold {
+            w!("Segoe UI Semibold")
+        } else {
+            w!("Segoe UI")
+        };
+        create_font(super::px(dpi, size), 0, face)
+    }
+}
 
 impl Drop for Font {
     fn drop(&mut self) {

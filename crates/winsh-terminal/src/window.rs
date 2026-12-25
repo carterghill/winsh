@@ -41,6 +41,7 @@ use crate::{
     terminal::Terminal,
 };
 
+mod close_dialog;
 mod copy_notice;
 mod file_drop;
 mod fonts;
@@ -312,6 +313,8 @@ impl Tab {
 
 struct State {
     tabs: Vec<Tab>,
+    pending_close: Option<usize>,
+    confirming_close: bool,
     active: usize,
     program: PathBuf,
     arguments: Vec<OsString>,
@@ -397,6 +400,8 @@ impl State {
             client_size: (0, 0),
             error,
             status: 0,
+            pending_close: None,
+            confirming_close: false,
         };
         if let Some(initial) = initial {
             state.apply_settings(initial);
@@ -468,6 +473,29 @@ impl State {
         self.relayout(self.layout.width, true);
     }
 
+    fn window_warning(&self) -> Option<String> {
+        match self.tabs.as_slice() {
+            [] => None,
+            [tab] => tab
+                .session
+                .has_active_jobs()
+                .then(|| "Close this window?".into()),
+            tabs => Some(format!("Close all {} tabs?", tabs.len())),
+        }
+    }
+
+    fn request_close_tab(&mut self, index: usize) {
+        if self.confirming_close {
+            return;
+        }
+        if self.tabs[index].session.has_active_jobs() {
+            // Show the modal dialog in refresh, after releasing the State borrow.
+            self.pending_close = Some(index);
+        } else {
+            self.close(index);
+        }
+    }
+
     fn close(&mut self, index: usize) {
         self.tabs.remove(index);
         if !self.tabs.is_empty() {
@@ -485,7 +513,7 @@ impl State {
     fn activate(&mut self, control: Control) -> io::Result<()> {
         match control {
             Control::Tab(index) => self.select(index),
-            Control::CloseTab(index) => self.close(index),
+            Control::CloseTab(index) => self.request_close_tab(index),
             Control::New => {
                 let directory = match &self.settings.new_tab_directory {
                     NewTabDirectory::Current => {
@@ -609,7 +637,7 @@ impl State {
             }
             Action::IncreaseFontSize => self.adjust_font_size(steps),
             Action::DecreaseFontSize => self.adjust_font_size(-steps),
-            Action::CloseTab => self.close(self.active),
+            Action::CloseTab => self.request_close_tab(self.active),
             Action::Find => {
                 self.search = Some(search::Search::default());
                 self.gesture = None;
@@ -874,6 +902,9 @@ impl State {
                     }
                 }
             }
+            if self.confirming_close {
+                close_dialog::dim(memory, dirty);
+            }
             BitBlt(
                 target, dirty.left, dirty.top, width, height, memory, dirty.left, dirty.top,
                 SRCCOPY,
@@ -1128,9 +1159,35 @@ fn point(lparam: LPARAM) -> POINT {
     }
 }
 
+unsafe fn confirm_close(hwnd: HWND, state: *mut State, title: &str, action: &str) -> bool {
+    // SAFETY: the window owns the modal dialog. Keep no State borrow across
+    // its message loop, and defer timer-driven tab removal until it returns.
+    unsafe {
+        (*state).confirming_close = true;
+        let edit = (*state).edit;
+        if !edit.is_null() {
+            ShowWindow(edit, SW_HIDE);
+        }
+        InvalidateRect(hwnd, ptr::null(), 0);
+        let result = close_dialog::show(hwnd, (*state).dpi, title, action);
+        (*state).confirming_close = false;
+        if !edit.is_null() {
+            ShowWindow(edit, SW_SHOW);
+            SetFocus(edit);
+        }
+        InvalidateRect(hwnd, ptr::null(), 0);
+        result
+    }
+}
+
 // No State borrow may span a call that pumps messages (including error dialogs).
 unsafe fn refresh(hwnd: HWND, state: *mut State, redraw: bool) {
     unsafe {
+        if let Some(index) = (*state).pending_close.take()
+            && confirm_close(hwnd, state, "Close this tab?", "Close tab")
+        {
+            (*state).close(index);
+        }
         if (*state).tabs.is_empty() {
             DestroyWindow(hwnd);
             return;
@@ -1260,7 +1317,21 @@ unsafe extern "system" fn window_proc(
                 result
             }
             WM_NCACTIVATE => DefWindowProcW(hwnd, message, wparam, -1),
-            WM_CLOSE => {
+            WM_CLOSE if !state.is_null() => {
+                if (*state).confirming_close {
+                    return 0;
+                }
+                let warning = (*state).window_warning();
+                let action = if (*state).tabs.len() > 1 {
+                    "Close all tabs"
+                } else {
+                    "Close window"
+                };
+                if let Some(title) = warning
+                    && !confirm_close(hwnd, state, &title, action)
+                {
+                    return 0;
+                }
                 DestroyWindow(hwnd);
                 0
             }
@@ -1315,6 +1386,9 @@ unsafe extern "system" fn window_proc(
                 0
             }
             WM_TIMER if !state.is_null() => {
+                if (*state).confirming_close {
+                    return 0;
+                }
                 let label = (*state).fonts.label();
                 let redraw = (*state).tick();
                 if label != (*state).fonts.label() {
@@ -2208,6 +2282,36 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         wait_for(&mut state, &|s| s.settings == TerminalSettings::default());
         assert_eq!(state.size, original_grid);
+    }
+
+    #[test]
+    fn close_warning_tracks_tabs_and_live_child_processes() {
+        let program = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let mut state = State::new(&program, &["/d".into(), "/q".into()], 96, None).unwrap();
+        assert!(state.window_warning().is_none());
+        state.activate(Control::New).unwrap();
+        assert!(state.window_warning().unwrap().contains("2 tabs"));
+        state.activate(Control::CloseTab(1)).unwrap();
+        assert_eq!(state.tabs.len(), 1);
+
+        let wait_for_child = |state: &State, active| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while state.window_warning().is_some() != active {
+                assert!(
+                    Instant::now() < deadline,
+                    "expected child active = {active}"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        state.send(b"cmd.exe /d /q\r".to_vec());
+        wait_for_child(&state, true);
+        state.activate(Control::CloseTab(0)).unwrap();
+        assert_eq!(state.pending_close.take(), Some(0));
+        assert_eq!(state.tabs.len(), 1);
+        state.send(b"exit\r".to_vec());
+        wait_for_child(&state, false);
+        assert_eq!(state.tabs.len(), 1);
     }
 
     #[test]

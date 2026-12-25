@@ -94,6 +94,10 @@ to scroll through hidden tabs. When the strip fills up, the left and right
 arrows switch one tab per click and wrap at the ends, just like Ctrl+Left and
 Ctrl+Right. Drag the space beside the tabs to move the window.
 
+Winsh asks for confirmation before closing a window with multiple tabs or
+active jobs. Closing an individual tab prompts only if that tab has child
+processes still running. Cancel is the default and keeps the session open.
+
 | Default input | Behavior |
 | --- | --- |
 | +, Ctrl+T, or Ctrl+Shift+T | Open a tab. |

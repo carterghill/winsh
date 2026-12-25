@@ -26,8 +26,10 @@ use windows_sys::Win32::{
         IO::CancelSynchronousIo,
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+            JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+            TerminateJobObject,
         },
         Pipes::CreatePipe,
         Threading::{
@@ -56,6 +58,7 @@ pub enum Event {
 }
 
 pub struct Session {
+    job: Arc<OwnedHandle>,
     pub(crate) initial_directory: PathBuf,
     stop_event: Vec<u16>,
     prompt_event: Vec<u16>,
@@ -161,6 +164,7 @@ impl Session {
             }
         });
 
+        let job = Arc::clone(&resources.job);
         let worker = thread::spawn(move || {
             let mut status = 0;
             loop {
@@ -212,6 +216,7 @@ impl Session {
             let _ = events_send.send(Event::Exited(status));
         });
         Ok(Self {
+            job,
             initial_directory: directory.to_owned(),
             stop_event,
             prompt_event,
@@ -222,6 +227,22 @@ impl Session {
             events,
             worker: Some(worker),
         })
+    }
+
+    pub(crate) fn has_active_jobs(&self) -> bool {
+        let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: the session keeps the job alive and the buffer matches the class.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.job.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut info).cast(),
+                size_of_val(&info) as u32,
+                ptr::null_mut(),
+            )
+        };
+        // The shell itself counts as one process. Warn if the query failed.
+        ok == 0 || info.ActiveProcesses > 1
     }
 
     pub(crate) fn initial_title(&self) -> String {
@@ -330,7 +351,7 @@ impl Drop for PseudoConsole {
 struct Resources {
     console: PseudoConsole,
     process: OwnedHandle,
-    job: OwnedHandle,
+    job: Arc<OwnedHandle>,
     input: File,
 }
 
@@ -426,7 +447,7 @@ impl Resources {
         Ok(Self {
             console,
             process,
-            job,
+            job: Arc::new(job),
             input: input_write.into(),
         })
     }

@@ -13,7 +13,8 @@ use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::{
-    Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE, System::SystemInformation::GetSystemDirectoryW,
+    Foundation::ERROR_SHARING_VIOLATION, Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE,
+    System::SystemInformation::GetSystemDirectoryW,
 };
 
 use crate::ShellIo;
@@ -311,7 +312,7 @@ fn install(stage: &Path, exe: &Path, terminal: &Path) -> io::Result<()> {
     let previous_shell = old.join(format!("shell-{pid}.old"));
     swap(&stage.join("winsh-terminal.exe"), terminal, &previous)?;
     if let Err(error) = swap(&stage.join("winsh.exe"), exe, &previous_shell) {
-        fs::rename(&previous, terminal).map_err(|rollback| {
+        rename_image(&previous, terminal).map_err(|rollback| {
             io::Error::other(format!(
                 "shell update failed: {error}, terminal rollback from {} failed: {rollback}",
                 previous.display()
@@ -326,9 +327,9 @@ fn install(stage: &Path, exe: &Path, terminal: &Path) -> io::Result<()> {
 }
 
 fn swap(source: &Path, dest: &Path, backup: &Path) -> io::Result<()> {
-    fs::rename(dest, backup)?;
-    if let Err(error) = fs::rename(source, dest) {
-        fs::rename(backup, dest).map_err(|rollback| {
+    rename_image(dest, backup)?;
+    if let Err(error) = rename_image(source, dest) {
+        rename_image(backup, dest).map_err(|rollback| {
             io::Error::other(format!(
                 "update failed: {error}, rollback from {} failed: {rollback}",
                 backup.display()
@@ -337,6 +338,20 @@ fn swap(source: &Path, dest: &Path, backup: &Path) -> io::Result<()> {
         return Err(error);
     }
     Ok(())
+}
+
+// A just-launched executable can briefly be open without delete sharing.
+// Retry only the blocked rename, since earlier swaps may already have succeeded.
+fn rename_image(from: &Path, to: &Path) -> io::Result<()> {
+    for delay in [10, 20, 40, 80, 160, 320, 640, 1000] {
+        match fs::rename(from, to) {
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+            }
+            result => return result,
+        }
+    }
+    fs::rename(from, to)
 }
 
 #[cfg(test)]
@@ -453,6 +468,31 @@ mod tests {
         let mut result = String::new();
         output.read_to_string(&mut result).unwrap();
         assert_eq!(result.trim(), "hello world");
+    }
+
+    #[test]
+    fn rename_waits_for_temporary_sharing_violation() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("winsh.exe");
+        let backup = dir.path().join("shell.old");
+        fs::write(&exe, b"original").unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&exe)
+            .unwrap();
+        assert_eq!(
+            fs::rename(&exe, &backup).unwrap_err().raw_os_error(),
+            Some(ERROR_SHARING_VIOLATION as i32)
+        );
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(lock);
+        });
+        let result = rename_image(&exe, &backup);
+        release.join().unwrap();
+        result.unwrap();
+        assert_eq!(fs::read(backup).unwrap(), b"original");
     }
 
     #[test]

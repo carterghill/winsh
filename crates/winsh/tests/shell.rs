@@ -114,6 +114,30 @@ fn powershell_fallback_scope_precedence_and_lookup() {
 
 #[cfg(windows)]
 #[test]
+fn powershell_fallback_discovers_available_module_cmdlets() {
+    let mut f = Fixture::new();
+    f.shell.load_interactive_defaults(&mut f.io).unwrap();
+    assert_eq!(
+        f.run("type -t enable-windowsoptionalfeature; command -v Enable-WindowsOptionalFeature")
+            .status(),
+        0
+    );
+    assert_eq!(f.out(), "powershell\nEnable-WindowsOptionalFeature\n");
+    // Exercise module autoloading without changing Windows settings.
+    assert_eq!(
+        f.run(
+            "New-WinUserLanguageList en-US | Measure-Object | Select-Object -ExpandProperty Count"
+        )
+        .status(),
+        0,
+        "{}",
+        f.err()
+    );
+    assert_eq!(f.out().lines().last(), Some("1"));
+}
+
+#[cfg(windows)]
+#[test]
 fn powershell_fallback_preserves_objects_and_argument_boundaries() {
     let mut f = Fixture::new();
     f.shell.load_interactive_defaults(&mut f.io).unwrap();

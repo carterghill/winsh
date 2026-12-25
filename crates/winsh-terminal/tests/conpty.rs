@@ -183,6 +183,28 @@ fn conpty_provides_a_console_and_round_trips_unicode_input() {
 }
 
 #[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
+fn powershell_fallback_accepts_foreground_prompts() {
+    let h = Harness::shell(Path::new(""));
+    h.enter("Read-Host -Prompt First");
+    h.wait_for("First: ");
+    h.enter("hello");
+    h.wait_for_screen("Read-Host output", |screen| {
+        screen.contents().lines().any(|line| line.trim() == "hello")
+    });
+    h.enter("Read-Host -Prompt Second | Select-Object -ExpandProperty Length");
+    h.wait_for("Second: ");
+    h.enter("hello");
+    h.wait_for_screen("pipeline output", |screen| {
+        screen.contents().lines().any(|line| line.trim() == "5")
+    });
+    h.enter("Read-Host -Prompt Hidden | cat");
+    h.wait_for("PSInvalidOper");
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+}
+
+#[test]
 fn resizing_changes_the_child_console_and_terminal_grid() {
     let harness = Harness::new();
     harness.session.resize(20, 100);

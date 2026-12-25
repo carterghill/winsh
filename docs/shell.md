@@ -81,10 +81,18 @@ Put `set +o powershell` in `winshrc` to disable it at startup. Scripts,
 `-c` and piped input start with fallback off. Sourced files skip fallback.
 `command -v` sees available PowerShell commands. `which` only reports files.
 
-Winsh discovers cmdlets and their aliases on first use and caches the names
-per process. Job workers have separate caches. Discovery uses Windows
-PowerShell without profiles and covers core commands plus the Utility,
-Management, Security and Host modules. Each invocation starts a fresh session.
+On first fallback, winsh asks Windows PowerShell for core cmdlets and cmdlets
+advertised by installed modules, including DISM's `Enable-WindowsOptionalFeature`.
+PowerShell loads the module when you run the cmdlet. Alias discovery covers
+the core session and the Utility, Management, Security and Host modules.
+Winsh caches names per process, so restart winsh after installing a module.
+Job workers have separate caches. Each invocation starts a fresh session
+without profiles and keeps winsh's current privileges.
+
+Foreground PowerShell commands and PowerShell-only pipelines can ask for
+input in an interactive winsh session. For example, try `Read-Host -Prompt Name`.
+Winsh disables prompts when standard input or output is off the terminal,
+in background jobs, during command discovery, and in noninteractive sessions.
 
 Winsh parses quotes, expands arguments and handles redirection. A simple
 `|` pipeline with literal PowerShell command names and optional final output

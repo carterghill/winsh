@@ -12,14 +12,24 @@ use std::{
     sync::OnceLock,
 };
 
-const FLAGS: [&str; 4] = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
+fn flags(interactive: bool) -> impl Iterator<Item = &'static str> {
+    ["-NoLogo", "-NoProfile"]
+        .into_iter()
+        .chain((!interactive).then_some("-NonInteractive"))
+        .chain(["-Command"])
+}
+
 const DISCOVER: &str = r#"
 foreach ($module in 'Utility','Management','Security','Host') {
     Import-Module ($PSHOME + '\Modules\Microsoft.PowerShell.' + $module) -ErrorAction SilentlyContinue
 }
-Get-Command -ListImported -CommandType Cmdlet,Alias | ForEach-Object {
-    if ($_.CommandType -eq 'Cmdlet') { $_.Name + ' ' + $_.Name }
-    elseif ($_.ResolvedCommand.CommandType -eq 'Cmdlet') { $_.Name + ' ' + $_.ResolvedCommand.Name }
+# Enumerate available cmdlets from module metadata. Resolving aliases can
+# load modules, so only inspect aliases from the imported set, last for precedence.
+Get-Command -CommandType Cmdlet -ErrorAction SilentlyContinue | ForEach-Object {
+    $_.Name + ' ' + $_.Name
+}
+Get-Command -ListImported -CommandType Alias | ForEach-Object {
+    if ($_.ResolvedCommand.CommandType -eq 'Cmdlet') { $_.Name + ' ' + $_.ResolvedCommand.Name }
 }"#;
 
 struct Catalog {
@@ -31,7 +41,7 @@ fn discover() -> Option<Catalog> {
     let host = PathBuf::from(std::env::var_os("SystemRoot")?)
         .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     let output = Command::new(&host)
-        .args(FLAGS)
+        .args(flags(false))
         .arg(DISCOVER)
         .output()
         .ok()?;
@@ -96,11 +106,15 @@ fn stage(target: &str, args: &[OsString]) -> String {
     script
 }
 
-fn invocation(script: String, io: &ShellIo) -> Vec<OsString> {
+fn invocation(shell: &Shell, script: String, io: &ShellIo) -> Vec<OsString> {
     let host = &CATALOG.get().unwrap().as_ref().unwrap().host;
     let input = if io.piped_input() { "$input | " } else { "" };
     let mut args = vec![host.as_os_str().to_owned()];
-    args.extend(FLAGS.map(OsString::from));
+    // Foreground pipeline workers reopen CONIN$ instead of inheriting stdin.
+    // Require a visible prompt as well as a terminal to read the reply from.
+    let interactive =
+        shell.options.interactive_parameters && io.is_terminal(0) && io.is_terminal(1);
+    args.extend(flags(interactive).map(OsString::from));
     args.push(
         format!("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); {input}{script}")
             .into(),
@@ -109,7 +123,11 @@ fn invocation(script: String, io: &ShellIo) -> Vec<OsString> {
 }
 
 pub(crate) fn single(shell: &Shell, args: &[OsString], io: &ShellIo) -> Option<Vec<OsString>> {
-    Some(invocation(stage(lookup(shell, &args[0])?, &args[1..]), io))
+    Some(invocation(
+        shell,
+        stage(lookup(shell, &args[0])?, &args[1..]),
+        io,
+    ))
 }
 
 // Commit only after checking every stage. Expanding while probing would run
@@ -170,5 +188,5 @@ pub(crate) fn pipeline(
         }
         scripts.push(stage(target, &args));
     }
-    exec::run(shell, &invocation(scripts.join(" | "), &io), &mut io).map(Some)
+    exec::run(shell, &invocation(shell, scripts.join(" | "), &io), &mut io).map(Some)
 }

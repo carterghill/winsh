@@ -20,6 +20,24 @@ Run the Windows installer for your PC (AMD64 or ARM64). Setup adds a Start
 menu shortcut and puts the installation folder on your user PATH. Open a
 new PowerShell window from Start to run the shell in that window.
 
+To open a terminal directly in a folder, select **Add "Open in winsh" to
+the File Explorer context menu** during Setup. Right-click a folder, a drive,
+or empty space inside a folder and choose **Open in winsh**. On Windows 11,
+you may need to choose **Show more options** first.
+
+The checkbox starts off. If you already have winsh installed, run `update`
+in winsh to get a release with this option. Then use either command from
+winsh or PowerShell to change the setting for your Windows account:
+
+~~~powershell
+winsh --context-menu enable
+winsh --context-menu disable
+~~~
+
+These commands run the installed copy's Setup integration silently. Setup
+remembers the selection for updates. You can also rerun Setup and change
+the checkbox. Portable copies don't support these commands.
+
 ~~~powershell
 winsh --version
 winsh

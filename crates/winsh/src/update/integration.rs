@@ -47,11 +47,12 @@ fn setup_value(name: &str) -> io::Result<Option<OsString>> {
 
 fn pending(
     exe: &Path,
-    revision: &str,
+    revision: Option<&str>,
     read: impl Fn(&str) -> io::Result<Option<OsString>>,
 ) -> io::Result<Option<PathBuf>> {
     if exe.file_name() != Some("winsh.exe".as_ref())
-        || read("WinshSetupRevision")?.as_deref() == Some(revision.as_ref())
+        || (revision.is_some()
+            && read("WinshSetupRevision")?.as_deref() == revision.map(AsRef::as_ref))
     {
         return Ok(None);
     }
@@ -74,6 +75,15 @@ impl crate::Shell {
     /// launch if a busy tab was closed before it could switch shells.
     #[doc(hidden)]
     pub fn refresh_installation(&mut self) -> io::Result<()> {
+        self.configure_installation(None)
+    }
+
+    #[doc(hidden)]
+    pub fn set_context_menu(&mut self, enabled: bool) -> io::Result<()> {
+        self.configure_installation(Some(enabled))
+    }
+
+    fn configure_installation(&mut self, explorer: Option<bool>) -> io::Result<()> {
         use super::{CURRENT, installed_version, lock_installation};
         use crate::platform::windows_path;
         use std::{
@@ -85,17 +95,31 @@ impl crate::Shell {
         let setup = include_bytes!(env!("WINSH_SETUP_REFRESH"));
 
         let exe = env::current_exe()?;
-        let Some(dir) = pending(&exe, revision, setup_value)? else {
+        // Explicit task changes apply even if Setup is already up to date.
+        let check_revision = explorer.is_none().then_some(revision);
+        let Some(dir) = pending(&exe, check_revision, setup_value)? else {
+            if explorer.is_some() {
+                return Err(io::Error::other(
+                    "--context-menu requires an installed copy of winsh",
+                ));
+            }
             return Ok(());
         };
         let _lock = match lock_installation(&dir) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+            Err(e) if explorer.is_none() && e.kind() == io::ErrorKind::AlreadyExists => {
+                return Ok(());
+            }
             other => other?,
         };
         // A newer shell may have taken over while we waited for the lock.
-        if pending(&exe, revision, setup_value)?.is_none()
+        if pending(&exe, check_revision, setup_value)?.as_ref() != Some(&dir)
             || installed_version(&exe)?.to_string() != CURRENT
         {
+            if explorer.is_some() {
+                return Err(io::Error::other(
+                    "installation changed; retry with the latest winsh",
+                ));
+            }
             return Ok(());
         }
         let before = windows_path::registered();
@@ -104,7 +128,15 @@ impl crate::Shell {
             .tempdir_in(&dir)?;
         let path = stage.path().join("refresh.exe");
         fs::write(&path, setup)?;
-        let status = Command::new(path)
+        let mut command = Command::new(path);
+        if let Some(enabled) = explorer {
+            command.arg(if enabled {
+                "/MERGETASKS=explorer"
+            } else {
+                "/MERGETASKS=!explorer"
+            });
+        }
+        let status = command
             .current_dir(stage.path())
             .args([
                 "/SP-",
@@ -141,26 +173,30 @@ mod tests {
         let exe = dir.path().join("winsh.exe");
         let terminal = dir.path().join("winsh-terminal.exe");
         let registered = |name: &str| Ok((name == "InstallLocation").then(|| dir.path().into()));
-        assert!(pending(&exe, "new", registered).unwrap().is_none());
+        assert!(pending(&exe, Some("new"), registered).unwrap().is_none());
         fs::write(terminal, b"").unwrap();
-        assert!(pending(&exe, "new", |_| Ok(None)).unwrap().is_none());
+        assert!(pending(&exe, None, |_| Ok(None)).unwrap().is_none());
         let portable = tempfile::tempdir().unwrap();
         assert!(
-            pending(&portable.path().join("winsh.exe"), "new", registered)
+            pending(&portable.path().join("winsh.exe"), None, registered)
                 .unwrap()
                 .is_none()
         );
         assert_eq!(
-            pending(&exe, "new", registered).unwrap().as_deref(),
+            pending(&exe, Some("new"), registered).unwrap().as_deref(),
             Some(dir.path())
         );
         for revision in ["old", "new"] {
-            let result = pending(&exe, "new", |name| match name {
+            let read = |name: &str| match name {
                 "WinshSetupRevision" => Ok(Some(revision.into())),
                 _ => registered(name),
-            })
-            .unwrap();
+            };
+            let result = pending(&exe, Some("new"), read).unwrap();
             assert_eq!(result.is_some(), revision == "old");
+            assert_eq!(
+                pending(&exe, None, read).unwrap().as_deref(),
+                Some(dir.path())
+            );
         }
     }
 }

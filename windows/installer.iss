@@ -12,6 +12,7 @@ ArchitecturesAllowed={#InnoArch}
 DefaultDirName={localappdata}\Programs\winsh
 PrivilegesRequired=lowest
 ChangesEnvironment=yes
+ChangesAssociations=yes
 #ifdef IntegrationOnly
 ; Append the new uninstall code to the existing installation. The live
 ; updater already replaced both executables, which may be in use.
@@ -26,6 +27,27 @@ SetupIconFile=winsh.ico
 UninstallDisplayIcon={app}\winsh-terminal.exe
 Compression=lzma2
 SolidCompression=yes
+
+[Tasks]
+Name: "explorer"; Description: "Add ""Open in winsh"" to the File Explorer context menu"; Flags: unchecked
+
+[Registry]
+; A final dot keeps a drive root's trailing backslash from escaping the closing quote.
+#sub ExplorerVerb
+Root: HKCU; Subkey: "{#VerbKey}"; Flags: deletekey; Tasks: not explorer
+Root: HKCU; Subkey: "{#VerbKey}"; ValueType: string; ValueData: "Open in winsh"; Flags: uninsdeletekey; Tasks: explorer
+Root: HKCU; Subkey: "{#VerbKey}"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\winsh-terminal.exe"",0"; Tasks: explorer
+Root: HKCU; Subkey: "{#VerbKey}\command"; ValueType: string; ValueData: """{app}\winsh-terminal.exe"" --cwd ""{#FolderArg}\."""; Tasks: explorer
+#endsub
+#define VerbKey "Software\Classes\Directory\shell\winsh.terminal"
+#define FolderArg "%1"
+#emit ExplorerVerb
+#expr VerbKey = "Software\Classes\Directory\Background\shell\winsh.terminal"
+#expr FolderArg = "%V"
+#emit ExplorerVerb
+#expr VerbKey = "Software\Classes\Drive\shell\winsh.terminal"
+#expr FolderArg = "%1"
+#emit ExplorerVerb
 
 [Files]
 #ifndef IntegrationOnly

@@ -37,10 +37,16 @@ fn main() {
             match option.to_str() {
                 Some("--help" | "-h") => {
                     window::message(
-                        "winsh terminal\n\nUsage: winsh-terminal [--shell <executable>] [-- <shell arguments>]\n\nBy default, launches winsh.exe beside this executable.\nBuild both executables with: cargo build --workspace\n\nView or edit terminal shortcuts in %APPDATA%\\winsh\\keymap.json. Saved bindings apply to open windows.\nUse the mouse wheel to scroll and Ctrl+F to search scrollback. Change terminal.search_shortcut in settings.json. Winsh accepts Ctrl+C to interrupt and Ctrl+Z to stop a foreground job.",
+                        "winsh terminal\n\nUsage: winsh-terminal [--cwd <directory>] [--shell <executable>] [-- <shell arguments>]\n\nBy default, launches winsh.exe beside this executable.\nBuild both executables with: cargo build --workspace\n\nView or edit terminal shortcuts in %APPDATA%\\winsh\\keymap.json. Saved bindings apply to open windows.\nUse the mouse wheel to scroll and Ctrl+F to search scrollback. Change terminal.search_shortcut in settings.json. Winsh accepts Ctrl+C to interrupt and Ctrl+Z to stop a foreground job.",
                         false,
                     );
                     return Ok(0);
+                }
+                Some("--cwd") => {
+                    let directory = options.next().ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidInput, "--cwd requires a directory")
+                    })?;
+                    env::set_current_dir(directory)?;
                 }
                 Some("--shell") => {
                     program = PathBuf::from(options.next().ok_or_else(|| {

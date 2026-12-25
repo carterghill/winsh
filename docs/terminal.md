@@ -78,6 +78,8 @@ To host another executable or pass shell arguments:
 cargo run -p winsh-terminal -- --shell C:/Windows/System32/cmd.exe -- /d
 ~~~
 
+Use `winsh-terminal --cwd "C:\Program Files"` to start in a specific folder.
+The optional **Open in winsh** Explorer menu uses this flag.
 `--shell` takes an executable path. Arguments after `--` are passed individually
 using Windows argument quoting. `--help` displays a controls and usage dialog.
 

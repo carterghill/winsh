@@ -14,6 +14,7 @@ const HELP: &str = "A native Windows shell with Bash-compatible syntax.
 
 Usage: winsh [--no-rc]
        winsh --help | --version
+       winsh --context-menu enable|disable
        winsh [--reset-settings | --reset-keymap | --reset-all]
        winsh -c <command> [name [arguments...]]
        winsh [--] <script> [arguments...]
@@ -37,6 +38,7 @@ Options:
   -h, --help    Show this help
   -V, --version Show the version
   --no-rc       Start an interactive shell without reading or creating winshrc
+  --context-menu  Add or remove Open in winsh in File Explorer (installed Windows copies)
   --reset-settings  Restore settings.json
   --reset-keymap    Restore keymap.json
   --reset-all       Restore both files
@@ -52,6 +54,7 @@ enum Mode {
         no_rc: bool,
     },
     JobWorker,
+    ContextMenu(bool),
     #[cfg(windows)]
     Resume,
     #[cfg(windows)]
@@ -83,6 +86,13 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Mode, &'static str> {
         ),
         Some("-h" | "--help") => Mode::Help,
         Some("-V" | "--version") => Mode::Version,
+        Some("--context-menu") => {
+            Mode::ContextMenu(match args.next().as_deref().and_then(|s| s.to_str()) {
+                Some("enable") => true,
+                Some("disable") => false,
+                _ => return Err("--context-menu expects enable or disable"),
+            })
+        }
         Some("--reset-settings") => Mode::Reset(&[reset::SETTINGS]),
         Some("--reset-keymap") => Mode::Reset(&[reset::KEYMAP]),
         Some("--reset-all") => Mode::Reset(&[reset::SETTINGS, reset::KEYMAP]),
@@ -139,6 +149,22 @@ fn run() -> io::Result<i32> {
         }
     };
     match mode {
+        Mode::ContextMenu(enabled) => {
+            #[cfg(winsh_setup)]
+            {
+                Shell::new()?.set_context_menu(enabled)?;
+                let state = if enabled { "enabled" } else { "disabled" };
+                writeln!(io::stdout(), "Open in winsh {state} in File Explorer.")?;
+                return Ok(0);
+            }
+            #[cfg(not(winsh_setup))]
+            {
+                let _ = enabled;
+                return Err(io::Error::other(
+                    "--context-menu requires the Windows installer build",
+                ));
+            }
+        }
         Mode::Reset(files) => {
             let dir = Shell::new()?.config_dir().ok_or_else(|| {
                 io::Error::other("could not locate the winsh configuration directory")
@@ -239,7 +265,12 @@ fn run() -> io::Result<i32> {
         }
         #[cfg(windows)]
         Mode::Resume | Mode::Startup(..) => unreachable!(),
-        Mode::Utility(..) | Mode::JobWorker | Mode::Reset(_) | Mode::Help | Mode::Version => {
+        Mode::ContextMenu(_)
+        | Mode::Utility(..)
+        | Mode::JobWorker
+        | Mode::Reset(_)
+        | Mode::Help
+        | Mode::Version => {
             unreachable!()
         }
     }?;

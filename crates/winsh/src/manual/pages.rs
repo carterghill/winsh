@@ -6,6 +6,10 @@ pub(super) const PAGES: &[Page] = &[
         "Start the shell, run scripts or invoke a bundled utility",
         "winsh [-c COMMAND [NAME [ARG ...]] | [--] SCRIPT [ARG ...]]\n\
          winsh --utility NAME [ARG ...]\n\
+         winsh --reset-settings | --reset-keymap | --reset-all\n\n\
+         Restore settings.json with --reset-settings, keymap.json with\n\
+         --reset-keymap, or both with --reset-all. Winsh prints the path of\n\
+         each .bak backup. Your winshrc and command history stay intact.\n\n\
          With no arguments, read the terminal or standard input. With -c, NAME\n\
          sets $0 and the remaining arguments start at $1. See man winshrc.",
         "winsh -c 'help'\n    winsh ./build.sh debug\n    winsh --utility ls -A",

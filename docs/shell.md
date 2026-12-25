@@ -334,6 +334,26 @@ produces a diagnostic and sets the final status to 1. To remove a shortcut,
 run `unalias ll`, then use `type ll` to check what still resolves.
 To keep the change across sessions, update `winshrc`.
 
+## Restoring default settings
+
+Choose the command for the file you want to restore in `%APPDATA%\winsh`.
+
+| Command | What it resets |
+| --- | --- |
+| `winsh --reset-settings` | `settings.json`, including autosuggestions, font size, zoom and search shortcuts, and the new tab folder |
+| `winsh --reset-keymap` | Explicit shortcut bindings in `keymap.json` |
+| `winsh --reset-all` | Both JSON files, leaving `winshrc` and command history intact |
+
+Bindings in `keymap.json` take priority over shortcuts in `settings.json`.
+If you customized shortcuts in both files, use `winsh --reset-all` to restore
+all defaults.
+
+Winsh creates missing files and saves each existing file under a unique
+`.bak` name in the same folder. To undo a reset, copy the backup from the
+path Winsh printed over the corresponding JSON file. Open terminal windows
+reload saved changes automatically. See [Terminal settings](terminal.md#terminal-settings)
+for the default values.
+
 ## Custom prompts
 
 The default Powerline-style prompt connects a light OS badge, a teal directory,

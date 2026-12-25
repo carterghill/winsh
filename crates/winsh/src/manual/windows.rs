@@ -54,6 +54,10 @@ pub(super) const PAGES: &[Page] = &[
          match, Shift+Enter a newer one. Esc closes search. Change the shortcut\n\
          with terminal.search_shortcut in settings.json. Explicit bindings in\n\
          keymap.json take priority. Both files live in %APPDATA%\\winsh.\n\
+         Run winsh --reset-keymap to restore explicit bindings. Run\n\
+         winsh --reset-settings to restore preferences including search and\n\
+         zoom shortcuts. Use winsh --reset-all for both files. Winsh prints\n\
+         the backup paths so you can undo a reset.\n\
          See man settings.json for appearance and shell autosuggestions.",
         "cat \"$APPDATA/winsh/keymap.json\"",
     ),

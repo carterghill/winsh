@@ -220,6 +220,10 @@ Ctrl+Left/Right switches tabs, Ctrl+Shift+Left/Right moves the active tab,
 and Alt+Left/Right moves one word at the winsh
 prompt. Saved bindings apply to open windows. [Keyboard shortcuts](docs/terminal.md#keyboard-shortcuts)
 
+Run `winsh --reset-settings` to restore `settings.json`, `winsh --reset-keymap`
+to restore `keymap.json`, or `winsh --reset-all` to restore both. Winsh prints
+the path of each backup. [Restoring defaults and undoing a reset](docs/shell.md#restoring-default-settings)
+
 See [the shell guide](docs/shell.md) for current limits and a walkthrough of the
 Rust code, and [the syntax guide](docs/syntax.md) for the parser API.
 Inspect parsed syntax without executing it using the development example:

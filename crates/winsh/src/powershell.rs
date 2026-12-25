@@ -7,7 +7,7 @@ use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     sync::OnceLock,
 };
@@ -19,30 +19,62 @@ fn flags(interactive: bool) -> impl Iterator<Item = &'static str> {
         .chain(["-Command"])
 }
 
-const DISCOVER: &str = r#"
+const IMPORTED: &str = r#"
 foreach ($module in 'Utility','Management','Security','Host') {
     Import-Module ($PSHOME + '\Modules\Microsoft.PowerShell.' + $module) -ErrorAction SilentlyContinue
 }
-# Enumerate available cmdlets from module metadata. Resolving aliases can
-# load modules, so only inspect aliases from the imported set, last for precedence.
-Get-Command -CommandType Cmdlet -ErrorAction SilentlyContinue | ForEach-Object {
+$cmdlets = @{}
+Get-Command -ListImported -CommandType Cmdlet | ForEach-Object {
+    $cmdlets[$_.Name] = $_.Name
     $_.Name + ' ' + $_.Name
 }
+# ResolvedCommand can trigger module discovery. Match definitions against
+# loaded cmdlets instead, emitting aliases last so they take precedence.
 Get-Command -ListImported -CommandType Alias | ForEach-Object {
-    if ($_.ResolvedCommand.CommandType -eq 'Cmdlet') { $_.Name + ' ' + $_.ResolvedCommand.Name }
+    $target = $cmdlets[$_.Definition]
+    if ($target) { $_.Name + ' ' + $target }
 }"#;
+
+const AVAILABLE: &str = r#"
+Get-Command -CommandType Cmdlet -ErrorAction SilentlyContinue | ForEach-Object {
+    $_.Name + ' ' + $_.Name
+}"#;
+
+type Names = HashMap<String, String>;
 
 struct Catalog {
     host: PathBuf,
-    names: HashMap<String, String>,
+    imported: Names,
+    available: OnceLock<Names>,
 }
 
-fn discover() -> Option<Catalog> {
-    let host = PathBuf::from(std::env::var_os("SystemRoot")?)
-        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let output = Command::new(&host)
+impl Catalog {
+    fn new() -> Option<Self> {
+        let host = PathBuf::from(std::env::var_os("SystemRoot")?)
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        Some(Self {
+            imported: discover(&host, IMPORTED)?,
+            host,
+            available: OnceLock::new(),
+        })
+    }
+
+    fn lookup(&self, name: &str) -> Option<&str> {
+        let key = name.to_ascii_lowercase();
+        // Scanning all installed modules can take seconds on a cold machine.
+        let target = self.imported.get(&key).or_else(|| {
+            self.available
+                .get_or_init(|| discover(&self.host, AVAILABLE).unwrap_or_default())
+                .get(&key)
+        });
+        target.map(String::as_str)
+    }
+}
+
+fn discover(host: &Path, script: &str) -> Option<Names> {
+    let output = Command::new(host)
         .args(flags(false))
-        .arg(DISCOVER)
+        .arg(script)
         .output()
         .ok()?;
     if !output.status.success() {
@@ -55,7 +87,7 @@ fn discover() -> Option<Catalog> {
             valid_name(target).then(|| (name.to_ascii_lowercase(), target.to_owned()))
         })
         .collect();
-    Some(Catalog { host, names })
+    Some(names)
 }
 
 fn valid_name(name: &str) -> bool {
@@ -75,11 +107,9 @@ pub(crate) fn lookup(shell: &Shell, name: &OsStr) -> Option<&'static str> {
         return None;
     }
     CATALOG
-        .get_or_init(discover)
+        .get_or_init(Catalog::new)
         .as_ref()?
-        .names
-        .get(&name.to_str()?.to_ascii_lowercase())
-        .map(String::as_str)
+        .lookup(name.to_str()?)
 }
 
 fn stage(target: &str, args: &[OsString]) -> String {
@@ -189,4 +219,18 @@ pub(crate) fn pipeline(
         scripts.push(stage(target, &args));
     }
     exec::run(shell, &invocation(shell, scripts.join(" | "), &io), &mut io).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn powershell_common_aliases_do_not_scan_available_modules() {
+        let catalog = Catalog::new().unwrap();
+        assert_eq!(catalog.lookup("IrM"), Some("Invoke-RestMethod"));
+        assert_eq!(catalog.lookup("Write-Output"), Some("Write-Output"));
+        assert_eq!(catalog.lookup("iex"), Some("Invoke-Expression"));
+        assert!(catalog.available.get().is_none());
+    }
 }

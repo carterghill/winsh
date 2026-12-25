@@ -1,4 +1,6 @@
 $ErrorActionPreference = 'Stop'
+# npm can pass PowerShell 7's module path to Windows PowerShell, hiding Get-FileHash.
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
 Set-Location (Join-Path $PSScriptRoot '..')
 
 function Assert-WinshVersionInfo([string]$Path, [string]$Version) {

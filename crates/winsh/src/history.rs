@@ -60,7 +60,7 @@ impl Shell {
     ) -> io::Result<i32> {
         let entries = &self.history.entries;
         let count = match args {
-            [] => entries.len(),
+            [] => Some(entries.len()),
             [flag] if flag == "-c" => {
                 self.history.entries = Arc::default();
                 if let Some(path) = &self.history.path
@@ -74,13 +74,14 @@ impl Shell {
                 }
                 return Ok(0);
             }
-            [arg] if let Some(count) = arg.to_str().and_then(|s| s.parse::<usize>().ok()) => count,
-            _ => {
-                io.err(format_args!(
-                    "winsh: history: expected history [COUNT] or history -c\n"
-                ))?;
-                return Ok(2);
-            }
+            [arg] => arg.to_str().and_then(|s| s.parse::<usize>().ok()),
+            _ => None,
+        };
+        let Some(count) = count else {
+            io.err(format_args!(
+                "winsh: history: expected history [COUNT] or history -c\n"
+            ))?;
+            return Ok(2);
         };
         for (i, entry) in entries
             .iter()

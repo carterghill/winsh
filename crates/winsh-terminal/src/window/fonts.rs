@@ -258,8 +258,11 @@ fn glyph_ink(dc: HDC, glyph: u32, flags: u32) -> Option<Ink> {
         total += weight;
         moment += (y as f32 + 0.5) * weight;
     }
+    if total == 0.0 {
+        return None;
+    }
     let top = -bounds.gmptGlyphOrigin.y;
-    (total > 0.0).then(|| Ink {
+    Some(Ink {
         left: bounds.gmptGlyphOrigin.x,
         width: bounds.gmBlackBoxX as i32,
         top,

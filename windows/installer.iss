@@ -1,6 +1,8 @@
 [Setup]
 AppId=winsh.terminal
 AppName=winsh
+AppPublisher=carterghill
+AppPublisherURL=https://github.com/carterghill/winsh
 AppVersion={#AppVersion}
 VersionInfoDescription=Winsh Setup
 VersionInfoProductName=Winsh

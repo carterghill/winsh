@@ -10,6 +10,10 @@ use std::{ffi::OsString, io, thread};
 pub(crate) fn run(shell: &Shell, pipeline: &ScriptPipeline, streams: &ShellIo) -> io::Result<i32> {
     // Allocate and clone every handle before starting workers, so setup failures
     // cannot leave a producer waiting on a consumer that was never started.
+    #[cfg(windows)]
+    if let Some(status) = crate::powershell::pipeline(shell, pipeline, streams)? {
+        return Ok(status);
+    }
     let mut inputs = Vec::new();
     let mut next_input = None;
     for index in 0..pipeline.commands.len() {

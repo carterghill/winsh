@@ -62,6 +62,37 @@ its path. See [Windows program lookup](#native-programs-and-io) for the
 extension search order and [Core scripting controls](#core-scripting-controls)
 for flags and exit statuses.
 
+### PowerShell fallback on Windows
+
+At an interactive prompt, winsh checks Windows PowerShell last. Your aliases,
+functions, builtins, bundled utilities and programs on PATH keep priority.
+For example, `cat` stays a winsh utility and `curl.exe` wins over PowerShell's
+`curl` alias. PowerShell names are case-insensitive.
+
+~~~sh
+type irm                                  # irm is PowerShell Invoke-RestMethod
+type -t iex                               # powershell
+Get-Date | Select-Object -ExpandProperty Year
+set +o powershell                         # Disable fallback
+set -o powershell                         # Enable it again
+~~~
+
+Put `set +o powershell` in `winshrc` to disable it at startup. Scripts,
+`-c` and piped input start with fallback off. Sourced files skip fallback.
+`command -v` sees available PowerShell commands. `which` only reports files.
+
+Winsh discovers cmdlets and their aliases on first use and caches the names
+per process. Job workers have separate caches. Discovery uses Windows
+PowerShell without profiles and covers core commands plus the Utility,
+Management, Security and Host modules. Each invocation starts a fresh session.
+
+Winsh parses quotes, expands arguments and handles redirection. A simple
+`|` pipeline with literal PowerShell command names and optional final output
+redirection runs in one PowerShell session, preserving objects. Mixed
+pipelines pass text. Use `powershell.exe -Command '...'` for PowerShell
+syntax such as script blocks. Review downloaded scripts before using
+`iex`, which executes its input as code.
+
 ## Running commands
 
 Run `cargo run` to start an interactive session, or `cargo run -- -c 'pwd'`
@@ -1094,7 +1125,7 @@ expansion of unused branches.
 
 - A single word tests for a nonempty string. Use `-z` for an empty string,
   `-n` for a nonempty one, and `-v name` to check whether a variable is set.
-  `-o` checks `errexit`, `nounset` or `pipefail`.
+  `-o` checks `errexit`, `nounset`, `pipefail` or `powershell`.
 - The [file tests](#file-tests-and-field-splitting) work here too. Use
   `-nt` and `-ot` to compare modification times, or `-ef` for file identity.
   The numeric comparisons `-eq`, `-ne`, `-lt`, `-le`, `-gt` and `-ge`

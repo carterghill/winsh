@@ -40,6 +40,7 @@ pub(crate) fn evaluate(
                     Some("errexit") => shell.options.errexit,
                     Some("nounset") => shell.options.nounset,
                     Some("pipefail") => shell.options.pipefail,
+                    Some("powershell") => shell.options.powershell,
                     _ => false,
                 },
                 "-v" => value.to_str().is_some_and(|name| {

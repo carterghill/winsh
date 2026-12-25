@@ -280,6 +280,8 @@ fn set(shell: &mut Shell, mut args: &[OsString]) -> Result<(), &'static str> {
                 "errexit" => shell.options.errexit = enabled,
                 "nounset" => shell.options.nounset = enabled,
                 "pipefail" => shell.options.pipefail = enabled,
+                #[cfg(windows)]
+                "powershell" => shell.options.powershell = enabled,
                 _ => return Err("unsupported shell option"),
             }
         }

@@ -144,6 +144,10 @@ impl ShellIo {
             _ => false,
         }
     }
+    #[cfg(windows)]
+    pub(crate) fn piped_input(&self) -> bool {
+        matches!(self.streams[0], Stream::Reader(_))
+    }
     pub(crate) fn input_inherited(&self) -> bool {
         matches!(self.streams[0], Stream::Inherited(0))
     }

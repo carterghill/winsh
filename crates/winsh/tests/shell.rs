@@ -83,6 +83,64 @@ impl Fixture {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn powershell_fallback_scope_precedence_and_lookup() {
+    let mut f = Fixture::new();
+    assert_eq!(f.run("command -v irm").status(), 1);
+    f.shell.load_interactive_defaults(&mut f.io).unwrap();
+    assert_eq!(f.run("type IrM iex; command -v Get-Date").status(), 0);
+    assert_eq!(
+        f.out(),
+        "IrM is PowerShell Invoke-RestMethod\niex is PowerShell Invoke-Expression\nGet-Date\n"
+    );
+    fs::write(f.root.0.join("test.sh"), "command -v irm").unwrap();
+    assert_eq!(f.run("source test.sh").status(), 1);
+    assert_eq!(f.run("set +o powershell; command -v irm").status(), 1);
+    fs::write(f.root.0.join("irm.cmd"), "@echo executable").unwrap();
+    assert_eq!(
+        f.run("set -o powershell; PATH=.; irm; type -t cat; iex() { echo function; }; iex")
+            .status(),
+        0
+    );
+    assert!(
+        f.out()
+            .replace("\r\n", "\n")
+            .ends_with("executable\nbuiltin\nfunction\n"),
+        "{}",
+        f.out()
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn powershell_fallback_preserves_objects_and_argument_boundaries() {
+    let mut f = Fixture::new();
+    f.shell.load_interactive_defaults(&mut f.io).unwrap();
+    assert_eq!(
+        f.run("Get-Date -Date 2001-01-01 | Select-Object -ExpandProperty Year > year")
+            .status(),
+        0,
+        "{}",
+        f.err()
+    );
+    assert_eq!(
+        fs::read_to_string(f.root.0.join("year")).unwrap().trim(),
+        "2001"
+    );
+    assert_eq!(
+        f.run(r#"Write-Output "O'Brien; echo 42" '#literal $(echo nope)' 'a’b'"#)
+            .status(),
+        0
+    );
+    assert_eq!(
+        f.out().replace("\r\n", "\n"),
+        "O'Brien; echo 42\n#literal $(echo nope)\na’b\n"
+    );
+    assert_eq!(f.run("echo hello | Select-String hello").status(), 0);
+    assert!(f.out().contains("hello"));
+}
+
 #[test]
 fn history_filters_whole_commands_before_listing_and_clears_only_the_owner() {
     let mut f = Fixture::new();

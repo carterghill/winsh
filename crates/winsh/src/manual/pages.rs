@@ -395,7 +395,9 @@ pub(super) const PAGES: &[Page] = &[
         "Set shell options or positional arguments",
         "set [-eu] [-o pipefail] | set -- [ARG ...]\n\
          -e exits on untested failures, -u flags unbound variables. pipefail returns\n\
-         the rightmost failing pipeline status. Use + to disable options.",
+         the rightmost failing pipeline status. Use + to disable options.\n\
+         On Windows, set +o powershell disables interactive PowerShell fallback.\n\
+         Use set -o powershell to enable it again.",
         "set -euo pipefail",
     ),
     page(

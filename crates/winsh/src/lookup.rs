@@ -13,6 +13,8 @@ enum Found<'a> {
     Builtin,
     Utility,
     File(PathBuf),
+    #[cfg(windows)]
+    PowerShell(&'static str),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -83,6 +85,13 @@ impl Options {
         } else {
             found.truncate(1);
         }
+        #[cfg(windows)]
+        if found.is_empty()
+            && !self.files_only
+            && let Some(target) = crate::powershell::lookup(shell, arg)
+        {
+            found.push(Found::PowerShell(target));
+        }
         found
     }
 }
@@ -96,6 +105,8 @@ impl Found<'_> {
                 Self::Function => "function",
                 Self::Builtin | Self::Utility => "builtin",
                 Self::File(_) => "file",
+                #[cfg(windows)]
+                Self::PowerShell(_) => "powershell",
             };
             return io.out(format_args!("{kind}\n"));
         }
@@ -127,6 +138,10 @@ impl Found<'_> {
             Self::Function => "a function",
             Self::Builtin => "a shell builtin",
             Self::Utility => "a bundled winsh utility",
+            #[cfg(windows)]
+            Self::PowerShell(target) => {
+                return io.out(format_args!("{name} is PowerShell {target}\n"));
+            }
             Self::File(_) => unreachable!(),
         };
         io.out(format_args!("{name} is {description}\n"))

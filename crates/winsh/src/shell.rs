@@ -47,6 +47,7 @@ pub(crate) struct ShellOptions {
     pub errexit: bool,
     pub nounset: bool,
     pub pipefail: bool,
+    pub powershell: bool,
     pub prompt_subst: bool,
     pub interactive_parameters: bool,
 }
@@ -200,6 +201,7 @@ impl Shell {
         #[cfg(windows)]
         platform::windows_path::refresh(self, None);
         self.options.interactive_parameters = true;
+        self.options.powershell = cfg!(windows);
         if self.var("HISTCONTROL").is_none() {
             self.set_var("HISTCONTROL", "ignoreboth".into());
         }
@@ -673,6 +675,10 @@ impl Shell {
             }
             Ok(Outcome::Continue(status))
         } else {
+            #[cfg(windows)]
+            if let Some(args) = crate::powershell::single(self, arguments, io) {
+                return Ok(Outcome::Continue(self.run_program(&args, None, io)?));
+            }
             Ok(Outcome::Continue(self.run_program(arguments, None, io)?))
         }
     }

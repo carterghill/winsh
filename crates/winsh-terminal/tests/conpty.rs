@@ -753,6 +753,20 @@ fn winsh_shift_arrows_select_and_edit_prompt_text() {
 
 #[test]
 #[ignore = "requires cargo build --workspace in the same target directory"]
+fn winsh_interactive_powershell_fallback() {
+    let h = Harness::shell(Path::new(""));
+    h.enter("type IrM");
+    h.wait_for("IrM is PowerShell Invoke-RestMethod");
+    h.enter("Write-Output '6000 + 543' | iex");
+    h.wait_for("6543");
+    h.enter("set +o powershell; iex");
+    h.wait_for("iex: command not found");
+    h.enter("exit 0");
+    h.wait_for_exit(0);
+}
+
+#[test]
+#[ignore = "requires cargo build --workspace in the same target directory"]
 fn winsh_interactive_smoke() {
     let harness = Harness::shell(Path::new(""));
 

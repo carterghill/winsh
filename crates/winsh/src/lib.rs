@@ -19,6 +19,8 @@ mod lookup;
 mod manual;
 mod pipeline;
 mod platform;
+#[cfg(windows)]
+mod powershell;
 mod prompt;
 mod redirect;
 mod shell;

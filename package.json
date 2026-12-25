@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package-installer.ps1",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "winget": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/winget.ps1"
   }
 }

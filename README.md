@@ -386,6 +386,32 @@ Keep `Cargo.lock` in source control. Once the toolchain and dependencies are
 cached, build without network access using
 `cargo build --workspace --locked --offline`.
 
+### Prepare a WinGet submission
+
+On Windows with WinGet installed, run `npm run winget` after publishing a
+stable GitHub release. To select a specific release, run
+`npm run winget -- 0.2.0`. The script downloads both public Setup files,
+checks their SHA-256 hashes against GitHub's release digests, and runs
+`winget validate` on the three generated YAML files in
+`dist/winget/manifests/c/carterghill/winsh/<version>`. It does not install
+winsh or submit anything. Regenerating a version overwrites its YAML files.
+
+Before submitting `carterghill.winsh` for the first time, confirm the
+publisher and replace `License: Unspecified` in [the generator](scripts/winget.ps1)
+with the project's license. Regenerate the manifests after editing.
+
+1. Copy the version directory into the same path under `manifests/` in a
+   fork of [winget-pkgs](https://github.com/microsoft/winget-pkgs).
+2. From that checkout, run
+   `powershell .\Tools\SandboxTest.ps1 manifests\c\carterghill\winsh\0.2.0`
+   with the selected version. Use clean Windows environments for x64 and
+   ARM64. Check silent installation, `winsh --version` from a fresh shell,
+   terminal launch, upgrade from a prior release, and silent removal.
+   Verify that removal cleans up the user PATH entry and Start menu shortcut.
+3. Open a pull request with only the version directory. Microsoft's
+   [submission checks](https://learn.microsoft.com/en-us/windows/package-manager/package/repository)
+   run on that pull request.
+
 ## Layout
 
 ~~~text

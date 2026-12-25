@@ -8,10 +8,12 @@ use winsh::{Outcome, Shell, ShellIo, Utility, syntax::parse_script};
 
 mod console;
 mod interactive;
+mod reset;
 
 const HELP: &str = "A native Windows shell with Bash-compatible syntax.
 
 Usage: winsh [--help | --version]
+       winsh [--reset-settings | --reset-keymap | --reset-all]
        winsh -c <command> [name [arguments...]]
        winsh [--] <script> [arguments...]
        winsh --utility <name> [arguments...]
@@ -33,6 +35,10 @@ Options:
   -c            Execute a command string and exit
   -h, --help    Show this help
   -V, --version Show the version
+  --reset-settings  Restore settings.json
+  --reset-keymap    Restore keymap.json
+  --reset-all       Restore both files
+Resets save a separate .bak copy of each existing file in the same directory.
 
 Supports variables, expansions, lists, if/for/while/until, functions,
 redirections, pipelines, and native executables. Use & before a command to call it
@@ -49,6 +55,7 @@ enum Mode {
     Command(String, Vec<OsString>),
     Utility(Utility, Vec<OsString>),
     Script(OsString, Vec<OsString>),
+    Reset(&'static [reset::Config]),
     Help,
     Version,
 }
@@ -70,6 +77,9 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Mode, &'static st
         ),
         Some("-h" | "--help") => Mode::Help,
         Some("-V" | "--version") => Mode::Version,
+        Some("--reset-settings") => Mode::Reset(&[reset::SETTINGS]),
+        Some("--reset-keymap") => Mode::Reset(&[reset::KEYMAP]),
+        Some("--reset-all") => Mode::Reset(&[reset::SETTINGS, reset::KEYMAP]),
         Some("--utility") => {
             let utility = args
                 .next()
@@ -123,6 +133,13 @@ fn run() -> io::Result<i32> {
         }
     };
     match mode {
+        Mode::Reset(files) => {
+            let dir = Shell::new()?.config_dir().ok_or_else(|| {
+                io::Error::other("could not locate the winsh configuration directory")
+            })?;
+            reset::restore(&dir, files)?;
+            return Ok(0);
+        }
         Mode::Help => {
             writeln!(io::stdout(), "winsh {}\n{HELP}", env!("CARGO_PKG_VERSION"))?;
             return Ok(0);
@@ -209,7 +226,9 @@ fn run() -> io::Result<i32> {
         }
         #[cfg(windows)]
         Mode::Resume | Mode::Startup(..) => unreachable!(),
-        Mode::Utility(..) | Mode::JobWorker | Mode::Help | Mode::Version => unreachable!(),
+        Mode::Utility(..) | Mode::JobWorker | Mode::Reset(_) | Mode::Help | Mode::Version => {
+            unreachable!()
+        }
     }?;
     shell.finish(status, &mut streams)
 }

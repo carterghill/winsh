@@ -39,7 +39,10 @@ pub(super) const PAGES: &[Page] = &[
          combination (default \"ctrl+f\") or null to disable the default binding.\n\
          Set new_tab_directory.mode to current, home or custom. For custom,\n\
          include an absolute path in the same object. See man winshrc for\n\
-         aliases and the welcome message.",
+         aliases and the welcome message.\n\n\
+         Run winsh --reset-settings to restore settings.json, winsh --reset-keymap\n\
+         for keymap.json, or winsh --reset-all for both. Winsh saves each existing\n\
+         file to a unique .bak file in the same folder and prints its path.",
         "notepad.exe \"$APPDATA/winsh/settings.json\"\n\n    {\n        \"shell\": { \"autosuggestions\": false },\n        \"terminal\": {\n            \"search_shortcut\": \"ctrl+f\",\n            \"font_size_px\": 16,\n            \"new_tab_directory\": { \"mode\": \"home\" }\n        }\n    }",
     ),
     page(

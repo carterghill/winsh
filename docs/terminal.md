@@ -226,6 +226,21 @@ Alt+Right to the hosted program, which handles movement in its own editor.
 On first launch the dedicated terminal creates `%APPDATA%\winsh\settings.json`
 beside `winshrc`. Open windows apply saved changes automatically.
 
+To restore the defaults bundled with Winsh, run one of these commands.
+
+| Command | Files restored |
+| --- | --- |
+| `winsh --reset-settings` | `settings.json`, including shell preferences and font shortcuts |
+| `winsh --reset-keymap` | `keymap.json` only |
+| `winsh --reset-all` | Both JSON files |
+
+Winsh prints the path of each backup and saves it alongside the original
+with a unique `.bak` name. Missing files are created. Your `winshrc` and
+history stay intact. To undo a reset, copy the backup over the corresponding
+JSON file.
+
+The default `settings.json` contains the following entries.
+
 ~~~json
 {
   "shell": {
